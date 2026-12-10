@@ -1,0 +1,12 @@
+# Stocks and ETFs the website keeps data for - one symbol per line.
+# NSE symbols end in .NS (e.g. INFY.NS), BSE symbols end in .BO (e.g. 500325.BO).
+# Add every stock you hold or want to watch. After you save this file,
+# the data appears on the website in about 10 minutes.
+# This file is public: it shows which stocks you follow, never how much you hold.
+
+RELIANCE.NS
+TCS.NS
+INFY.NS
+HDFCBANK.NS
+ICICIBANK.NS
+ITC.NS

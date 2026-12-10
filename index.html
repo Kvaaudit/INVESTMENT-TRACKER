@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Investment tracker</title>
+<meta name="claude:search" content="A personal investment tracker for Indian stocks and mutual funds. Add holdings and buy or sell transactions, then refresh to pull live NAVs and share prices from public sources, see portfolio value, profit and loss, XIRR and returns, and keep a log of every price update, big move, alert and scheme change. Works like a lightweight portfolio dashboard or demat statement tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE  calm money tool, newspaper graphics desk: the number first, then what moved
+   IDEA   an annual-report cover that updates itself
+   PICTURE portfolio value as one solid vermilion mass bleeding edge to edge, invested line in ink
+   COLOUR+TYPE white / ink / vermilion; Sofia Sans Condensed 800 for figures, Instrument Sans for text
+   LAYOUT big value, ruled figure row, full-bleed chart, then tabs: holdings, activity, transactions, settings */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#111,#f4ece8);--mute:light-dark(#6b6461,#a89c96);--line:light-dark(#e7e2df,#2e2421);--soft:light-dark(#f7f4f2,#1b1411);--acc:#ff4a1c;--acc2:light-dark(#ffe6de,#3a1a10);--up:light-dark(#0b7a46,#3fd08a);--dn:light-dark(#c4262e,#ff7070);--c3:light-dark(#ff9b7b,#b8452a);--c4:light-dark(#8a817d,#7d716b);--c5:light-dark(#ffd2c3,#5a2a1c);--c6:light-dark(#c9c0bb,#4a3f3a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}
+h1,h2,.big{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0;text-wrap:balance}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-weight:600}
+button:hover{border-color:var(--ink)}button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}button.acc{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.sm{min-height:36px;padding:0 12px;font-size:14px}button.ghost{border-color:transparent;background:transparent}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select{min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);width:100%}
+label{display:grid;gap:4px;font-size:14px;color:var(--mute);font-weight:500}
+.up{color:var(--up)}.dn{color:var(--dn)}.mute{color:var(--mute)}
+small{font-size:13px;color:var(--mute);display:block;font-weight:400}
+.n{text-align:right;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-bottom:0}
+.brand{font-weight:700;display:flex;gap:10px;align-items:center}.brand i{width:14px;height:14px;background:var(--acc);border-radius:3px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#status{font-size:14px;color:var(--mute)}
+.pill{min-height:36px;border-radius:99px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:8px;padding:0 14px;background:var(--soft);border-color:var(--line)}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--c4)}.pill.on i{background:var(--up);box-shadow:0 0 0 0 var(--up);animation:pulse 2s infinite}.pill.off i{background:var(--dn)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--up) 60%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+.hero{padding-bottom:8px}
+.hero .lab{font-size:15px;color:var(--mute);font-weight:500}
+.hero .big{font-size:clamp(48px,9vw,96px);letter-spacing:-.01em}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border-top:2px solid var(--ink);margin-top:18px}
+.figs div{padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}
+.figs b{display:block;font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:28px;line-height:1.1;white-space:nowrap}
+.figs span{font-size:14px;color:var(--mute)}
+.chartbar{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-top:18px}
+.legend{display:flex;gap:16px;font-size:14px;color:var(--mute);flex-wrap:wrap}.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{border:0;border-radius:0;min-height:36px;font-size:14px}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#heroFig{min-height:clamp(220px,32vw,340px)}
+.tip{position:absolute;top:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;pointer-events:none;box-shadow:0 4px 16px #0002;white-space:nowrap;z-index:2}
+.tip span{display:block}.tip i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.ax{font-size:12px;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:3px}
+</style>
+<header class="band top">
+  <div class="brand"><i></i>Investment tracker</div>
+  <div class="actions"><button id="pill" class="pill off" data-act="pill"><i></i>Checking for live data…</button><span id="status">Not refreshed yet</span><button class="sm" data-act="research">Research a stock</button><button id="btnRefresh" class="sm">Refresh prices</button><button id="btnAdd" class="sm acc">+ Add investment</button></div>
+</header>
+<section class="band hero wrap">
+  <div class="lab">Portfolio value <span id="asOf"></span></div>
+  <div class="big" id="vTotal">₹0</div>
+  <div class="figs" id="figs"></div>
+  <div class="chartbar">
+    <div class="legend"><span><i style="background:var(--acc)"></i>Market value</span><span><i style="background:var(--ink)"></i>Amount invested</span></div>
+    <div class="seg" id="heroRange"></div>
+  </div>
+</section>
+<div class="fig" id="heroFig"><svg></svg><div class="tip" hidden></div></div>
+
+<style>
+nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;padding:0 max(5vw,16px);position:sticky;top:0;background:var(--bg);z-index:5}
+nav.tabs button{border:0;border-radius:0;border-bottom:3px solid transparent;background:none;flex:none;color:var(--mute)}
+nav.tabs button[aria-selected=true]{border-bottom-color:var(--acc);color:var(--ink)}
+.badge{background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding:1px 7px;margin-left:6px}
+.alloc{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:6px 0 8px}.alloc div{height:100%}
+.allocL{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute)}.allocL i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between;margin:20px 0 10px}
+.bar h2{font-size:30px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}.filters input{width:220px}.filters select{width:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:13px;color:var(--mute);font-weight:500;text-align:left;padding:8px;border-bottom:2px solid var(--ink)}
+th.n{text-align:right}
+td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr.row{cursor:pointer}tbody tr.row:hover{background:var(--soft)}
+.nm{font-weight:600;max-width:320px}
+.kind{display:inline-block;font-size:11px;font-weight:700;padding:0 6px;border-radius:4px;background:var(--acc2);color:var(--ink);margin-right:6px}
+.err{color:var(--dn);font-size:13px}
+.tup{animation:fu 1.6s}.tdn{animation:fd 1.6s}@keyframes fu{0%{background:color-mix(in srgb,var(--up) 25%,transparent)}}@keyframes fd{0%{background:color-mix(in srgb,var(--dn) 25%,transparent)}}
+.empty{border:2px dashed var(--line);border-radius:14px;padding:32px;text-align:center}
+.empty h2{font-size:30px;margin-bottom:8px}
+</style>
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="holdings" aria-selected="true">Holdings</button>
+  <button role="tab" data-tab="activity" aria-selected="false">Updates &amp; changes<span class="badge" id="evBadge" hidden></span></button>
+  <button role="tab" data-tab="txns" aria-selected="false">Transactions</button>
+  <button role="tab" data-tab="settings" aria-selected="false">Settings &amp; data</button>
+</nav>
+
+<main class="band wrap">
+<section id="tab-holdings">
+  <div id="allocBox"></div>
+  <div class="bar"><h2>Holdings</h2>
+    <div class="filters"><input id="hSearch" type="search" placeholder="Filter by name or code" aria-label="Filter holdings">
+      <select id="hKind" aria-label="Type"><option value="">All types</option><option value="MF">Mutual funds</option><option value="STOCK">Stocks &amp; ETFs</option></select>
+      <select id="hSort" aria-label="Sort"><option value="val">Sort: value</option><option value="plp">Sort: return %</option><option value="day">Sort: today's move</option><option value="name">Sort: name</option></select></div></div>
+  <div id="holdings"></div>
+  <div id="watch"></div>
+</section>
+
+<style>
+.evs{list-style:none;margin:0;padding:0}
+.evs li{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.evs time{font-size:13px;color:var(--mute)}
+.evs .tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:4px;margin-right:8px;background:var(--soft)}
+.tag.move,.tag.alert{background:var(--acc);color:#fff}.tag.change{background:var(--ink);color:var(--bg)}.tag.high{background:var(--up);color:#fff}.tag.low{background:var(--dn);color:#fff}
+@media(max-width:600px){.evs li{grid-template-columns:1fr}}
+</style>
+<section id="tab-activity" hidden>
+  <div class="bar"><h2>Updates &amp; changes</h2>
+    <div class="filters"><select id="evKind" aria-label="Kind of update"><option value="">Everything</option><option value="price">Price / NAV updates</option><option value="move">Big moves</option><option value="alert">Price alerts</option><option value="change">Scheme / name changes</option><option value="high,low">52-week highs &amp; lows</option><option value="txn,add">Your transactions</option></select>
+    <select id="evAsset" aria-label="Investment"></select><button class="sm" data-act="clearEv">Clear log</button></div></div>
+  <p class="mute" style="margin-top:0">Every refresh compares fresh data with what was stored last time and records what changed here.</p>
+  <ul class="evs" id="evList"></ul>
+</section>
+
+<section id="tab-txns" hidden>
+  <div class="bar"><h2>Transactions</h2>
+    <div class="filters"><select id="txAsset" aria-label="Investment"></select><button class="sm" data-act="newTxn">+ Transaction</button><button class="sm" data-act="csvTx">Export CSV</button></div></div>
+  <div id="txList"></div>
+</section>
+
+<style>
+.sets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px}
+.card{border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;gap:14px;align-content:start}
+.card h3{margin:0;font-size:18px}.card p{margin:0;font-size:14px;color:var(--mute)}
+.row2{display:flex;gap:8px;flex-wrap:wrap}
+</style>
+<section id="tab-settings" hidden>
+  <div class="bar"><h2>Settings &amp; data</h2></div>
+  <div class="sets">
+    <div class="card"><h3>Live data</h3>
+      <p id="hStat">Checking…</p>
+      <div id="helperOnly" style="display:grid;gap:14px"><p>The helper is a small program on this computer (start it with <b>Start-Tracker</b>). It supplies live NSE/BSE prices during market hours and the full company summaries. Keep its window open while you use the tracker; your portfolio is then also saved to <b>portfolio-data.json</b> next to it, with daily backups.</p>
+      <label>Helper address<input id="sHelper" placeholder="http://127.0.0.1:8765"></label>
+      <label>Live price updates during market hours (9:15–15:30 IST)<select id="sLive"><option value="0">Off</option><option value="10">Every 10 seconds</option><option value="20">Every 20 seconds</option><option value="60">Every minute</option></select></label>
+      <button class="sm" data-act="helperRetry">Reconnect</button></div>
+    </div>
+    <div class="card"><h3>Where prices come from</h3>
+      <p>Mutual fund NAVs come from mfapi.in (AMFI data), which works straight from the browser. Without the helper, stocks fall back to Yahoo Finance through free relays (often blocked) or Alpha Vantage. Use NSE symbols like <b>RELIANCE.NS</b> or BSE like <b>500325.BO</b>.</p>
+      <label>CORS relay for stocks<select id="sProxyPick"><option value="auto">Automatic — try each free relay in turn (recommended)</option><option value="https://corsproxy.io/?url={url}">corsproxy.io only</option><option value="https://api.allorigins.win/raw?url={url}">allorigins.win only</option><option value="https://api.codetabs.com/v1/proxy?quest={url}">codetabs.com only</option><option value="">None — direct (needs a CORS browser extension)</option><option value="custom">Custom…</option></select></label>
+      <label id="sProxyWrap" hidden>Custom relay URL (use {url} where the address goes)<input id="sProxy" placeholder="https://my-relay.example/?u={url}"></label>
+      <label>Alpha Vantage API key — the dependable route for stocks<input id="sAv" placeholder="Paste your free key" autocomplete="off"></label><p>Free relays are often blocked by finance sites. A free key from <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener" style="color:var(--ink)">alphavantage.co/support/#api-key</a> (takes a minute, email only) lets the tracker search and price NSE/BSE stocks directly, about 25 lookups a day — enough to refresh a dozen stocks twice daily.</p>
+      <button class="sm" data-act="testSrc">Test connections</button><div id="testOut" class="mute" style="font-size:14px"></div>
+    </div>
+    <div class="card"><h3>Tracking rules</h3>
+      <label>Flag a day's move bigger than (%)<input id="sMove" type="number" min="0.5" step="0.5"></label>
+      <label>Refresh automatically while this page is open<select id="sAuto"><option value="0">Off</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></label>
+      <p>The page also refreshes on opening if the last refresh is more than 30 minutes old. Per-investment price alerts are set from each investment's detail view.</p>
+    </div>
+    <div class="card"><h3>Your data</h3>
+      <p>Everything is stored only in this browser on this device. Export a backup regularly, and import it to move to another computer.</p>
+      <div class="row2"><button class="sm" data-act="exportJson">Export backup (.json)</button><button class="sm" data-act="importJson">Import backup</button><button class="sm" data-act="csvHold">Holdings CSV</button></div>
+      <input type="file" id="fileIn" accept=".json,application/json" hidden>
+      <button class="sm" data-act="reset" style="color:var(--dn)">Delete all data</button>
+    </div>
+  </div>
+</section>
+</main>
+
+<style>
+dialog{border:0;border-radius:16px;padding:0;width:min(940px,96vw);max-height:92vh;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0005}
+dialog::backdrop{background:#0009}
+.dh{display:flex;justify-content:space-between;gap:12px;align-items:start;padding:20px 22px 0}
+.dh h2{font-size:clamp(26px,4vw,36px)}
+.db{padding:16px 22px 22px;display:grid;gap:16px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.results{display:grid;gap:4px;max-height:320px;overflow:auto}
+.results button{text-align:left;font-weight:500;border-color:var(--line);padding:8px 12px;height:auto}
+.info{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:2px 20px;font-size:14px}
+.info div{border-bottom:1px solid var(--line);padding:6px 0}.info span{color:var(--mute);display:block;font-size:12px}
+#dFig{min-height:280px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.news{list-style:none;padding:0;margin:0}.news li{padding:8px 0;border-bottom:1px solid var(--line)}.news a{color:var(--ink);font-weight:600}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;font-size:15px;z-index:50;max-width:90vw}
+h3.sub{margin:0;font-size:16px}
+#dlgDet{width:min(1120px,97vw)}
+.sum{display:grid;gap:22px}
+.jump{display:flex;gap:6px;position:sticky;top:-16px;background:var(--bg);padding:8px 0;z-index:3;border-bottom:1px solid var(--line)}.jump button{flex:none;border-radius:99px}
+.fsec{display:grid;gap:8px;scroll-margin-top:60px}.fh{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.about{margin:0;font-size:15px;max-width:80ch}.tags{display:flex;flex-wrap:wrap;gap:6px}.tags span,.tags a{font-size:13px;background:var(--soft);border-radius:6px;padding:3px 9px;color:var(--ink)}
+.ratios{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));background:var(--soft);border-radius:12px;padding:8px 16px}
+.ratios div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;margin-right:22px}.ratios span{color:var(--mute)}.ratios b{white-space:nowrap}
+.pc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}.pc>div{border-radius:12px;padding:14px 18px}.pros{background:color-mix(in srgb,var(--up) 10%,var(--bg))}.cons{background:color-mix(in srgb,var(--dn) 10%,var(--bg))}.pc ul{margin:6px 0 0;padding-left:20px;font-size:15px}
+table.fin{font-size:14px;min-width:100%}table.fin th{white-space:nowrap}table.fin td{padding:7px 10px;white-space:nowrap}table.fin td:first-child{position:sticky;left:0;background:var(--bg);white-space:normal;min-width:150px}
+table.fin tr.b td{font-weight:700}table.fin td.ttm{background:var(--soft)}table.peers tbody tr{cursor:pointer}table.peers tbody tr:hover td{background:var(--soft)}
+.growth{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}.growth table{border:1px solid var(--line);border-radius:10px;font-size:14px}.growth th{border-bottom:1px solid var(--line);font-weight:600;color:var(--ink)}.growth td{padding:5px 8px;border:0}
+.hold{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr) 60px;gap:12px;align-items:center;font-size:14px}.hold div{height:12px;background:var(--soft);border-radius:6px;overflow:hidden}.hold i{display:block;height:100%}.hold b{text-align:right}
+</style>
+<dialog id="dlgAdd"><div class="dh"><h2>Add an investment</h2><button class="ghost" data-act="close" aria-label="Close">✕</button></div>
+  <div class="db" id="addBody"></div></dialog>
+<dialog id="dlgTxn"><div class="dh"><h2 id="txTitle">Transaction</h2><button class="ghost" data-act="close" aria-label="Close">✕</button></div>
+  <form class="db" id="txForm"></form></dialog>
+<dialog id="dlgDet"><div class="dh"><div id="dHead"></div><button class="ghost" data-act="close" aria-label="Close">✕</button></div>
+  <div class="db" id="dBody"></div></dialog>
+<dialog id="dlgAsk" style="width:min(440px,92vw)"><div class="db"><p id="askMsg" style="margin:0;font-size:17px"></p><div class="row2" style="justify-content:flex-end"><button class="sm" value="no" id="askNo">Cancel</button><button class="sm pri" id="askYes">Yes, go ahead</button></div></div></dialog>
+<div id="toast" hidden></div>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const KEY='invtrack.v1',HKEY='invtrack.hist.v1';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-5);
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const isoU=d=>d.toISOString().slice(0,10);
+const today=()=>iso(new Date());
+const parseD=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,m-1,d)};
+const daysAgo=n=>iso(new Date(Date.now()-n*864e5));
+const fmtD=s=>!s?'—':s.length>10?new Date(s).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):parseD(s).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+const tms=s=>s.length>10?new Date(s).getTime():parseD(s).getTime();
+const fmtT=t=>new Date(t).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+const nf=new Intl.NumberFormat('en-IN',{maximumFractionDigits:4});
+const money=(v,cur='INR',dp=0)=>v==null||!isFinite(v)?'—':new Intl.NumberFormat('en-IN',{style:'currency',currency:cur||'INR',maximumFractionDigits:dp,minimumFractionDigits:dp}).format(v);
+const compact=v=>{const a=Math.abs(v);return a>=1e7?'₹'+(v/1e7).toFixed(2)+' Cr':a>=1e5?'₹'+(v/1e5).toFixed(2)+' L':money(v)};
+const pct=v=>v==null||!isFinite(v)?'—':(v>=0?'+':'')+v.toFixed(2)+'%';
+const sg=v=>v>0?'up':v<0?'dn':'';
+const blank=()=>({assets:[],txns:[],events:[],settings:{proxy:'auto',avKey:'',move:3,auto:0,helper:'http://127.0.0.1:8765',live:20},lastRefresh:null,seen:0,peers:{}});
+
+/* ---------- storage ---------- */
+let S=blank();
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.assets)){S=Object.assign(blank(),s);S.settings=Object.assign(blank().settings,s.settings||{});if(S.settings.proxy==='https://corsproxy.io/?url={url}')S.settings.proxy='auto'}}catch(e){}
+let H={};try{H=JSON.parse(localStorage.getItem(HKEY))||{}}catch(e){}
+const save=()=>{S.savedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){if(!HB)toast('This browser would not save the data — export a backup')}pushStore()};
+const saveH=()=>{try{localStorage.setItem(HKEY,JSON.stringify(H))}catch(e){}};
+const byId=id=>S.assets.find(a=>a.id===id);
+const txOf=id=>S.txns.filter(t=>t.aid===id).sort((x,y)=>x.date.localeCompare(y.date)||(x.ts||0)-(y.ts||0));
+
+/* ---------- ui helpers ---------- */
+let tT;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tT);tT=setTimeout(()=>t.hidden=true,4200)}
+function ask(msg){return new Promise(res=>{const d=$('#dlgAsk');$('#askMsg').textContent=msg;d.showModal();$('#askYes').onclick=()=>{d.close();res(true)};$('#askNo').onclick=()=>{d.close();res(false)}})}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function valAt(arr,d){if(!arr)return null;let lo=0,hi=arr.length-1,r=-1;while(lo<=hi){const m=(lo+hi)>>1;if(arr[m][0]<=d){r=m;lo=m+1}else hi=m-1}return r<0?null:arr[r][1]}
+
+/* ---------- local helper (live data + summaries + disk store) ---------- */
+let HB=null,pT,GH=null,GHT=null;
+const fsym=x=>String(x).replace(/[^A-Za-z0-9._-]/g,'_');
+const ghEdit=()=>GH&&GH.repo?`https://github.com/${GH.repo}/edit/${GH.branch||'main'}/watchlist.txt`:null;
+async function sget(rel,bust){let r;try{r=await fetch(rel+(bust?'?t='+Math.floor(Date.now()/30000):''),{cache:'no-store'})}catch(e){throw new Error('Could not load data — check your internet connection')}
+  if(r.status===404)throw new Error('No data for this yet. Add the symbol to watchlist.txt on GitHub; its data appears after the next update (about 10 minutes).');if(!r.ok)throw new Error('Data file error '+r.status);return r.json()}
+async function ghapi(path){const u=new URL(path,'http://x'),q=u.searchParams,s=q.get('symbol');
+  switch(u.pathname){
+    case'/api/search':{const all=await sget('data/symbols.json',1),t=(q.get('q')||'').toLowerCase().trim(),r=all.filter(x=>(x.code+' '+x.name).toLowerCase().includes(t));
+      if(!r.length)throw new Error('“'+q.get('q')+'” is not in your GitHub watchlist yet. Add its symbol (for example INFY.NS) to watchlist.txt — data appears after the next update, in about 10 minutes.');return r}
+    case'/api/stock':{const j=await sget('data/stock/'+fsym(s)+'.json',1);try{const L=(await sget('data/live/quotes.json',1)).quotes[s];
+      if(L&&L.price!=null&&L.priceDate>=j.priceDate){j.price=L.price;j.prev=L.prev;j.priceDate=L.priceDate;const h=j.hist;if(h.length&&h[h.length-1][0]===L.priceDate)h[h.length-1][1]=L.price;else h.push([L.priceDate,L.price])}}catch(e){}return j}
+    case'/api/quotes':{const j=await sget('data/live/quotes.json',1);GHT=j.generated;return j.quotes||{}}
+    case'/api/intraday':return sget('data/live/intraday/'+fsym(s)+'.json',1);
+    case'/api/history':return(await sget('data/stock/'+fsym(s)+'.json')).hist;
+    case'/api/news':return sget('data/news/'+fsym(s)+'.json');
+    case'/api/summary':return sget('data/summary/'+fsym(s)+'.json');
+    case'/api/peers':return sget('data/peers/'+fsym(s)+'.json')}
+  throw new Error('Not available in the GitHub version')}
+async function hapi(path){if(GH)return ghapi(path);if(!HB)throw new Error('The helper is not running — start it with Start-Tracker');let r;
+  try{r=await fetch(HB+path,{cache:'no-store'})}catch(e){HB=null;updPill();throw new Error('The helper stopped — start it again with Start-Tracker')}
+  const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error('The helper sent an unexpected response')}
+  if(!r.ok)throw new Error(j&&j.error?j.error:'Helper error '+r.status);return j}
+function pushStore(){if(!HB||GH)return;clearTimeout(pT);pT=setTimeout(()=>{fetch(HB+'/api/store',{method:'POST',headers:{'Content-Type':'application/json','X-Tracker':'1'},body:JSON.stringify(S)}).catch(()=>{})},800)}
+async function connectHelper(){if(HB)return;
+  if(location.protocol.startsWith('http')){try{const r=await fetch('data/meta.json?t='+Date.now(),{cache:'no-store'});if(r.ok){const m=await r.json();if(m&&m.kind==='investment-tracker'){GH=m;HB='github';GHT=m.live;updPill();render();if(S.assets.length&&Date.now()-(S.lastRefresh||0)>30*6e4)refreshAll(true);lastLive=0;livePoll();return}}}catch(e){}}const cands=[...new Set([location.protocol.startsWith('http')?location.origin:null,(S.settings.helper||'').replace(/\/$/,'')].filter(Boolean))];
+  for(const c of cands){try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),2500);const r=await fetch(c+'/api/ping',{cache:'no-store',signal:ac.signal});clearTimeout(tm);const j=await r.json();if(j&&j.ok){HB=c;break}}catch(e){}}
+  updPill();if(!HB)return;
+  try{const r=await hapi('/api/store');
+    if(r&&Array.isArray(r.assets)&&r.assets.length&&(!S.assets.length||(r.savedAt||0)>(S.savedAt||0))){S=Object.assign(blank(),r);S.settings=Object.assign(blank().settings,r.settings||{});try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+    else if(S.assets.length)pushStore()}catch(e){}
+  render();if(S.assets.length&&Date.now()-(S.lastRefresh||0)>30*6e4)refreshAll(true);lastLive=0;livePoll()}
+function istNow(){const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()),g=t=>(p.find(x=>x.type===t)||{}).value;return{wd:g('weekday'),m:+g('hour')*60+ +g('minute')}}
+const mktOpen=()=>{const n=istNow();return!['Sat','Sun'].includes(n.wd)&&n.m>=555&&n.m<=930};
+function updPill(){const el=$('#pill');if(!el)return;
+  if(GH){const t=GHT?new Date(GHT):null,o=mktOpen();el.className='pill'+(o?' on':'');el.innerHTML='<i></i>'+esc((o?'Auto-updating':'Market closed')+(t?' · data as of '+t.toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):''));return}
+  if(!HB){el.className='pill off';el.innerHTML='<i></i>Live data off — start helper';return}
+  const open=mktOpen(),on=S.settings.live>0&&S.assets.some(a=>a.kind==='STOCK');
+  el.className='pill'+(open&&on?' on':'');el.innerHTML='<i></i>'+esc(!on?'Helper connected':open?'Live · NSE open'+(S.liveAt?' · '+new Date(S.liveAt).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',second:'2-digit'}):''):'Helper connected · market closed')}
+let lastLive=0,polling=false;
+async function livePoll(){if(!HB||!S.settings.live||polling||busy)return;const st=S.assets.filter(a=>a.kind==='STOCK');if(!st.length)return;
+  const gap=mktOpen()?(GH?6e4:S.settings.live*1000):(GH?15*6e4:10*6e4);if(Date.now()-lastLive<gap-400)return;lastLive=Date.now();polling=true;let d;
+  try{d=await hapi('/api/quotes?symbols='+st.map(a=>encodeURIComponent(a.code)).join(','))}catch(e){polling=false;return}
+  for(const a of st){const q=d[a.code];if(!q||q.error||q.price==null||!byId(a.id))continue;const was=a.price;
+    applyUpdate(a,{name:null,price:q.price,prev:q.prev,priceDate:q.priceDate,currency:a.currency,hi52:q.hi52,lo52:q.lo52,info:a.info,hist:null});a.liveT=q.time*1000;a.tick=q.price>was?1:q.price<was?-1:0;
+    if(q.dayLow!=null&&a.info)a.info['Day range']=nf.format(+q.dayLow.toFixed(2))+' – '+nf.format(+q.dayHigh.toFixed(2));
+    const h=H[a.id]||(H[a.id]=[]);if(h.length&&h[h.length-1][0]===q.priceDate)h[h.length-1][1]=q.price;else if(!h.length||h[h.length-1][0]<q.priceDate)h.push([q.priceDate,q.price])}
+  S.liveAt=Date.now();save();saveH();polling=false;renderHero();renderHoldings();renderEvents();updPill();st.forEach(x=>x.tick=0);
+  if(detA&&$('#dlgDet').open&&byId(detA.id)){const el=$('#dPrice');if(el)el.innerHTML=priceLine(detA)}}
+setInterval(livePoll,4000);setInterval(()=>{if(!HB)connectHelper();else updPill()},30000);
+
+/* ---------- data sources ---------- */
+const RELAYS=['https://corsproxy.io/?url={url}','https://api.allorigins.win/raw?url={url}','https://api.codetabs.com/v1/proxy?quest={url}','https://thingproxy.freeboard.io/fetch/{raw}'];
+const wrap=(p,url)=>p.includes('{raw}')?p.replace('{raw}',url):p.includes('{url}')?p.replace('{url}',encodeURIComponent(url)):p+encodeURIComponent(url);
+let relayDown=0;
+async function fetchJSON(u,ms){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms||12000);let r;
+  try{r=await fetch(u,{cache:'no-store',signal:ac.signal})}catch(e){throw new Error(e.name==='AbortError'?'timed out':'blocked or unreachable')}finally{clearTimeout(tm)}
+  if(!r.ok)throw new Error('HTTP '+r.status);const t=await r.text();try{return JSON.parse(t)}catch(e){throw new Error('not valid data')}}
+async function getJSON(url,viaProxy){
+  if(!viaProxy){try{return await fetchJSON(url)}catch(e){throw new Error('Could not reach '+new URL(url).host+' ('+e.message+') — check your internet connection')}}
+  if(Date.now()-relayDown<3*6e4)throw new Error('Yahoo Finance is not reachable through the free relays right now');
+  const p=(S.settings.proxy||'auto').trim();
+  const list=p==='auto'?[...new Set([S.goodRelay,...RELAYS].filter(Boolean))]:[p];
+  const errs=[];
+  for(const rl of list){try{const d=await fetchJSON(rl?wrap(rl,url):url,9000);if(d&&(d.chart||d.quotes||d.news)){if(p==='auto'&&S.goodRelay!==rl){S.goodRelay=rl;save()}return d}throw new Error('empty answer')}
+    catch(e){errs.push((rl?new URL(rl.replace(/\{(url|raw)\}/,'x')).host:'direct')+': '+e.message)}}
+  relayDown=Date.now();throw new Error('Yahoo Finance could not be reached ('+errs.join('; ')+')')}
+const hasAV=()=>!!(S.settings.avKey||'').trim();
+const NOSTOCK='Live stock data is unavailable. Start the helper (Start-Tracker), add an Alpha Vantage key in Settings & data, or add the stock with a manual price.';
+const MF='https://api.mfapi.in/mf/',YQ='https://query1.finance.yahoo.com';
+async function mfSearch(q){const d=await getJSON(MF+'search?q='+encodeURIComponent(q));return(Array.isArray(d)?d:[]).slice(0,30).map(x=>({code:String(x.schemeCode),name:x.schemeName,sub:'Scheme code '+x.schemeCode}))}
+const dmy=s=>{const[d,m,y]=s.split('-');return y+'-'+m+'-'+d};
+async function mfFetch(code){const d=await getJSON(MF+encodeURIComponent(code));
+  if(!d||!Array.isArray(d.data)||!d.data.length)throw new Error('No NAV data for scheme '+code);
+  const pts=d.data.map(x=>[dmy(x.date),parseFloat(x.nav)]).filter(p=>isFinite(p[1])&&p[1]>0).sort((a,b)=>a[0].localeCompare(b[0]));
+  const m=d.meta||{},last=pts[pts.length-1],prev=pts[pts.length-2];
+  return{name:m.scheme_name,price:last[1],priceDate:last[0],prev:prev?prev[1]:null,currency:'INR',
+    info:{'Fund house':m.fund_house,'Category':m.scheme_category,'Scheme type':m.scheme_type,'ISIN (growth)':m.isin_growth,'ISIN (reinvestment)':m.isin_div_reinvestment,'Scheme code':m.scheme_code,'NAV history from':fmtD(pts[0][0])},hist:pts}}
+async function ySearch(q){const d=await getJSON(YQ+'/v1/finance/search?q='+encodeURIComponent(q)+'&quotesCount=12&newsCount=0',true);
+  return(d.quotes||[]).filter(x=>x.symbol).map(x=>({code:x.symbol,name:x.longname||x.shortname||x.symbol,sub:[x.symbol,x.exchDisp||x.exchange,x.typeDisp||x.quoteType].filter(Boolean).join(' · ')}))}
+async function yNews(sym,name){if(HB)return await hapi('/api/news?q='+encodeURIComponent(name||sym)+'&symbol='+encodeURIComponent(sym));const d=await getJSON(YQ+'/v1/finance/search?q='+encodeURIComponent(name||sym)+'&quotesCount=0&newsCount=8',true);
+  return(d.news||[]).map(n=>({title:n.title,pub:n.publisher,link:n.link,t:(n.providerPublishTime||0)*1000}))}
+async function yFetch(sym,range='2y'){sym=sym.replace(/\.BSE$/i,'.BO');const d=await getJSON(YQ+'/v8/finance/chart/'+encodeURIComponent(sym)+'?range='+range+'&interval=1d',true);
+  const r=d&&d.chart&&d.chart.result&&d.chart.result[0];if(!r){const e=d&&d.chart&&d.chart.error;throw new Error(e&&e.description?e.description:'Symbol '+sym+' not found')}
+  const m=r.meta||{},ts=r.timestamp||[],cl=((r.indicators&&r.indicators.quote&&r.indicators.quote[0])||{}).close||[],off=(m.gmtoffset||0)*1000;
+  const map=new Map();ts.forEach((t,i)=>{if(cl[i]!=null&&isFinite(cl[i]))map.set(isoU(new Date(t*1000+off)),+cl[i])});
+  let pts=[...map].sort((a,b)=>a[0].localeCompare(b[0]));
+  const price=m.regularMarketPrice??(pts.length?pts[pts.length-1][1]:null);
+  const pd=m.regularMarketTime?isoU(new Date(m.regularMarketTime*1000+off)):(pts.length?pts[pts.length-1][0]:today());
+  if(price!=null){if(pts.length&&pts[pts.length-1][0]===pd)pts[pts.length-1][1]=price;else if(!pts.length||pts[pts.length-1][0]<pd)pts.push([pd,price])}
+  const before=pts.filter(p=>p[0]<pd),prev=before.length?before[before.length-1][1]:(m.chartPreviousClose??null);
+  const f2=v=>v==null?null:nf.format(+v.toFixed(2));
+  return{name:m.longName||m.shortName||sym,price,priceDate:pd,prev,currency:m.currency||'INR',hi52:m.fiftyTwoWeekHigh,lo52:m.fiftyTwoWeekLow,
+    info:{'Exchange':m.fullExchangeName||m.exchangeName,'Day range':m.regularMarketDayLow!=null?f2(m.regularMarketDayLow)+' – '+f2(m.regularMarketDayHigh):null,'52-week range':m.fiftyTwoWeekLow!=null?f2(m.fiftyTwoWeekLow)+' – '+f2(m.fiftyTwoWeekHigh):null,'Volume':m.regularMarketVolume?nf.format(m.regularMarketVolume):null,'Type':m.instrumentType,'Symbol':sym,'Source':'Yahoo Finance'},hist:pts}}
+const AV='https://www.alphavantage.co/query?apikey=';
+const avSym=sym=>sym.replace(/\.(NS|BO)$/i,'.BSE');
+async function avFetch(sym){const base=sym.replace(/\.[A-Z]+$/i,'').toUpperCase();
+  const cands=[...new Set([avSym(sym),sym.replace(/\.(NSE|NS|BO|BOM|XNSE)$/i,'.BSE'),base+'.BSE',sym])];const errs=[];
+  for(const s of cands){const d=await getJSON(AV+encodeURIComponent(S.settings.avKey.trim())+'&function=TIME_SERIES_DAILY&outputsize=compact&symbol='+encodeURIComponent(s));
+    const msg=d.Note||d.Information||d['Error Message'];
+    if(msg&&/rate limit|requests per|premium|spread out/i.test(msg))throw new Error('Alpha Vantage daily limit reached — try again tomorrow, or add a manual price. ('+msg.slice(0,120)+')');
+    const ts=d['Time Series (Daily)'];if(!ts){errs.push(s);continue}
+    const pts=Object.entries(ts).map(([k,v])=>[k,+v['4. close']]).filter(p=>p[1]>0).sort((a,b)=>a[0].localeCompare(b[0]));if(!pts.length){errs.push(s);continue}
+    const last=pts[pts.length-1],prev=pts[pts.length-2];
+    return{code:s,name:null,price:last[1],priceDate:last[0],prev:prev?prev[1]:null,currency:/\.(NS|BO|BSE)$/i.test(s)?'INR':'USD',info:{'Symbol':s,'Source':'Alpha Vantage (daily close, last 100 days)'},hist:pts}}
+  throw new Error('Alpha Vantage has no daily prices for '+errs.join(', ')+'. Try the same company with a .BSE symbol, e.g. type RELIANCE.BSE and press Enter, or add it with a manual price.')}
+async function avSearch(q){const d=await getJSON(AV+encodeURIComponent(S.settings.avKey.trim())+'&function=SYMBOL_SEARCH&keywords='+encodeURIComponent(q));
+  if(!d.bestMatches)throw new Error('Alpha Vantage: '+(d.Note||d.Information||'search failed'));
+  return d.bestMatches.sort((x,y)=>(/India/i.test(y['4. region'])?1:0)-(/India/i.test(x['4. region'])?1:0)).map(x=>({code:x['1. symbol'],name:x['2. name'],sub:[x['1. symbol'],x['4. region'],x['3. type'],x['8. currency']].filter(Boolean).join(' · ')}))}
+async function stockSearch(q){if(HB){try{return await hapi('/api/search?q='+encodeURIComponent(q))}catch(e){if(!hasAV())throw e}}try{return await ySearch(q)}catch(e){if(hasAV())return await avSearch(q);throw new Error(NOSTOCK)}}
+async function stockFetch(sym){if(HB){try{return await hapi('/api/stock?symbol='+encodeURIComponent(sym))}catch(e){if(!hasAV())throw e;return await avFetch(sym)}}try{return await yFetch(sym)}catch(e){if(hasAV())return await avFetch(sym);throw new Error(NOSTOCK+' ('+e.message+')')}}
+const fetchKind=(kind,code)=>kind==='MF'?mfFetch(code):stockFetch(code);
+
+/* ---------- tracking changes ---------- */
+function logEv(a,k,m){S.events.unshift({t:Date.now(),id:a.id,name:a.name,k,m});if(S.events.length>600)S.events.length=600}
+function applyUpdate(a,r){const ev=[],oldD=a.priceDate,cur=r.currency||a.currency||'INR';
+  if(r.name&&a.name!==r.name){if(a.name&&a.name!==a.code&&oldD)ev.push(['change',`Name changed from “${a.name}” to “${r.name}”`]);a.name=r.name}
+  if(a.info&&oldD)for(const k of['Fund house','Category','Scheme type','Exchange'])if(a.info[k]&&r.info[k]&&a.info[k]!==r.info[k])ev.push(['change',`${k} changed from ${a.info[k]} to ${r.info[k]}`]);
+  const info={};for(const k in r.info)if(r.info[k]!=null&&r.info[k]!=='')info[k]=String(r.info[k]);a.info=info;
+  if(r.code&&r.code!==a.code&&a.kind==='STOCK'&&!S.assets.some(x=>x!==a&&x.code===r.code))a.code=r.code;
+  a.price=r.price;a.prev=r.prev;a.priceDate=r.priceDate;a.currency=cur;a.fetched=Date.now();a.err=null;if(r.hi52)a.hi52=r.hi52;if(r.lo52)a.lo52=r.lo52;
+  if(r.hist&&r.hist.length){const cut=daysAgo(5*365);H[a.id]=r.hist.filter(p=>p[0]>=cut)}
+  const ch=a.prev?(a.price-a.prev)/a.prev*100:null,lab=a.kind==='MF'?'NAV':'Price';
+  if(!oldD)ev.push(['add',`Started tracking — ${lab} ${money(a.price,cur,2)} on ${fmtD(a.priceDate)}`]);
+  else if(r.priceDate!==oldD){ev.push(['price',`${lab} ${money(a.price,cur,2)} for ${fmtD(r.priceDate)}${ch!=null?' ('+pct(ch)+')':''}`]);
+  }
+  if(oldD&&ch!=null&&Math.abs(ch)>=S.settings.move&&a.movedOn!==a.priceDate){a.movedOn=a.priceDate;ev.push(['move',`${ch>0?'Up':'Down'} ${Math.abs(ch).toFixed(2)}% today at ${money(a.price,cur,2)} — beyond your ${S.settings.move}% threshold`])}
+  if(oldD&&a.kind==='STOCK'&&r.hi52&&a.price>=r.hi52&&a.hiOn!==a.priceDate){a.hiOn=a.priceDate;ev.push(['high',`New 52-week high at ${money(a.price,cur,2)}`])}
+  if(oldD&&a.kind==='STOCK'&&r.lo52&&a.price<=r.lo52&&a.loOn!==a.priceDate){a.loOn=a.priceDate;ev.push(['low',`New 52-week low at ${money(a.price,cur,2)}`])}
+  ev.push(...checkAlerts(a));ev.forEach(([k,m])=>logEv(a,k,m));return ev}
+function checkAlerts(a){const ev=[];if(a.price==null)return ev;
+  if(a.alertAbove){if(a.price>=a.alertAbove&&!a.firedA){ev.push(['alert',`Reached ${money(a.price,a.currency,2)} — above your alert of ${money(a.alertAbove,a.currency,2)}`]);a.firedA=1}else if(a.price<a.alertAbove)a.firedA=0}
+  if(a.alertBelow){if(a.price<=a.alertBelow&&!a.firedB){ev.push(['alert',`Dropped to ${money(a.price,a.currency,2)} — below your alert of ${money(a.alertBelow,a.currency,2)}`]);a.firedB=1}else if(a.price>a.alertBelow)a.firedB=0}
+  return ev}
+let busy=false;
+async function refreshAll(quiet){if(busy||!S.assets.length)return;busy=true;$('#btnRefresh').disabled=true;
+  const list=[...S.assets];let i=0,ok=0,fail=0,nev=0;const st=$('#status');st.textContent='Refreshing 0/'+list.length;
+  const work=async()=>{while(i<list.length){const a=list[i++];try{nev+=applyUpdate(a,await fetchKind(a.kind,a.code)).length;ok++}catch(e){if(a.manual){a.err=null;ok++}else{a.err=e.message||String(e);fail++}}st.textContent=`Refreshing ${ok+fail}/${list.length}`}};
+  await Promise.all([work(),work(),work()]);S.lastRefresh=Date.now();save();saveH();busy=false;$('#btnRefresh').disabled=false;render();
+  if(fail)toast(`${ok} updated, ${fail} could not update — see the red notes in Holdings`);else if(!quiet)toast(`All ${ok} updated${nev?' · '+nev+' new update'+(nev>1?'s':''):''}`)}
+
+/* ---------- maths ---------- */
+function pos(a){let u=0,c=0,real=0;const fl=[];
+  for(const t of txOf(a.id)){const amt=t.units*t.price;if(t.type==='BUY'){u+=t.units;c+=amt;fl.push([t.date,-amt])}else{const avg=u?c/u:0,su=Math.min(t.units,u);c-=avg*su;u-=su;real+=(t.price-avg)*su;fl.push([t.date,amt])}}
+  if(u<1e-9){u=0;c=Math.max(0,c)}
+  const val=a.price!=null?u*a.price:null;if(u&&val!=null)fl.push([today(),val]);
+  return{units:u,cost:c,avg:u?c/u:null,val,pl:val!=null?val-c:null,plp:c&&val!=null?(val-c)/c*100:null,day:a.prev&&a.price!=null&&u?u*(a.price-a.prev):null,dayp:a.prev?(a.price-a.prev)/a.prev*100:null,real,fl,xirr:xirr(fl),has:S.txns.some(t=>t.aid===a.id)}}
+function xirr(f){if(f.length<2||!f.some(x=>x[1]<0)||!f.some(x=>x[1]>0))return null;f=[...f].sort((a,b)=>a[0].localeCompare(b[0]));
+  const t0=parseD(f[0][0]).getTime(),ys=f.map(x=>(parseD(x[0]).getTime()-t0)/31536e6);if(ys[ys.length-1]<30/365)return null;
+  let r=0.1;for(let k=0;k<120;k++){let v=0,d=0;for(let i=0;i<f.length;i++){const p=Math.pow(1+r,ys[i]);v+=f[i][1]/p;d-=ys[i]*f[i][1]/(p*(1+r))}
+    if(!d)return null;const nr=Math.max(r-v/d,-0.9999);if(!isFinite(nr))return null;if(Math.abs(nr-r)<1e-8){r=nr;break}r=nr}
+  return isFinite(r)&&Math.abs(r)<100?r*100:null}
+function rets(h){if(!h||h.length<2)return[];const last=h[h.length-1];
+  return[['1 week',7],['1 month',30],['3 months',91],['6 months',182],['1 year',365],['3 years',1095,1],['5 years',1825,1]].map(([l,dy,ann])=>{
+    const dd=iso(new Date(parseD(last[0]).getTime()-dy*864e5));if(h[0][0]>dd)return[l,null,ann];const o=valAt(h,dd);
+    return[l,ann?(Math.pow(last[1]/o,365/dy)-1)*100:(last[1]/o-1)*100,ann]})}
+function portSeries(days){const start=daysAgo(days),set=new Set();
+  const tl=S.assets.filter(a=>(a.currency||'INR')==='INR').map(a=>{let u=0,c=0;const steps=txOf(a.id).map(t=>{if(t.type==='BUY'){u+=t.units;c+=t.units*t.price}else{const avg=u?c/u:0,su=Math.min(t.units,u);c-=avg*su;u-=su}return[t.date,u,c]});return{a,h:H[a.id]||[],steps}}).filter(o=>o.steps.length);
+  tl.forEach(o=>o.h.forEach(p=>{if(p[0]>=start)set.add(p[0])}));
+  const val=[],inv=[];for(const d of[...set].sort()){let v=0,c=0;for(const o of tl){let s=null;for(const x of o.steps){if(x[0]<=d)s=x;else break}if(!s)continue;c+=s[2];const p=valAt(o.h,d)??o.a.price;if(p!=null)v+=s[1]*p}
+    if(c>0.5||v>0.5){val.push([d,v]);inv.push([d,c])}}return[val,inv]}
+
+/* ---------- chart ---------- */
+function chart(box,cfg){box._cfg=cfg;if(!box._ro){box._ro=new ResizeObserver(()=>drawChart(box));box._ro.observe(box)}drawChart(box)}
+function drawChart(box){const cfg=box._cfg;if(!cfg)return;const svg=box.querySelector('svg'),tip=box.querySelector('.tip'),W=box.clientWidth,Hh=box.clientHeight;if(!W||!Hh)return;
+  svg.setAttribute('viewBox',`0 0 ${W} ${Hh}`);tip.hidden=true;const lines=cfg.lines.filter(l=>l.data&&l.data.length),base=lines[0];
+  if(!base||base.data.length<2){svg.innerHTML=`<text x="${W/2}" y="${Hh/2}" text-anchor="middle" style="fill:var(--mute);font-size:15px">${esc(cfg.empty||'No history yet')}</text>`;return}
+  const T=tms,xs=base.data.map(p=>T(p[0])),x0=xs[0],x1=xs[xs.length-1];
+  let lo=Infinity,hi=-Infinity;for(const l of lines)for(const p of l.data){if(p[1]<lo)lo=p[1];if(p[1]>hi)hi=p[1]}
+  const pd=(hi-lo)*.1||Math.abs(hi)*.05||1;lo=cfg.floor?Math.max(0,lo-pd*2):lo-pd;hi+=pd;
+  const top=14,bot=26,X=t=>(t-x0)/((x1-x0)||1)*W,Y=v=>top+(1-(v-lo)/((hi-lo)||1))*(Hh-top-bot);
+  let g='',lab='';for(let i=0;i<4;i++){const v=lo+(hi-lo)*i/3,y=Y(v);g+=`<line x1="0" x2="${W}" y1="${y}" y2="${y}" style="stroke:var(--line)"/>`;if(i)lab+=`<text x="${cfg.inset||10}" y="${y-5}" class="ax">${esc(cfg.fmt(v,1))}</text>`}
+  const n=W<520?3:5;for(let i=0;i<n;i++){const t=x0+(x1-x0)*i/(n-1),x=Math.min(Math.max(X(t),cfg.inset||10),W-(cfg.inset||10));lab+=`<text x="${x}" y="${Hh-8}" class="ax" text-anchor="${i===0?'start':i===n-1?'end':'middle'}">${esc(x1-x0<2.6e8?new Date(t).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):new Date(t).toLocaleDateString('en-IN',x1-x0<2e10?{day:'numeric',month:'short'}:{month:'short',year:'2-digit'}))}</text>`}
+  for(const l of lines){const p=l.data.map(q=>[X(T(q[0])),Y(q[1])]),d='M'+p.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join('L');
+    if(l.area)g+=`<path d="${d}L${p[p.length-1][0]},${Hh-bot}L${p[0][0]},${Hh-bot}Z" style="fill:${l.color}"/>`;
+    g+=`<path d="${d}" style="fill:none;stroke:${l.stroke||l.color};stroke-width:${l.w||2};stroke-linejoin:round"/>`}
+  for(const m of cfg.marks||[]){if(m.d<base.data[0][0])continue;const v=valAt(base.data,m.d);if(v==null)continue;g+=`<circle cx="${X(T(m.d))}" cy="${Y(v)}" r="5" style="fill:${m.c};stroke:var(--bg);stroke-width:2"/>`}
+  svg.innerHTML=g+lab+`<line class="hl" x1="0" x2="0" y1="${top}" y2="${Hh-bot}" style="stroke:var(--ink);opacity:0"/><rect x="0" y="0" width="${W}" height="${Hh}" fill="transparent" class="hov"/>`;
+  const hl=svg.querySelector('.hl'),hov=svg.querySelector('.hov');
+  const mv=e=>{const r=svg.getBoundingClientRect(),mx=(e.touches?e.touches[0].clientX:e.clientX)-r.left,t=x0+mx/W*(x1-x0);let lo2=0,hi2=xs.length-1;while(hi2-lo2>1){const m=(lo2+hi2)>>1;if(xs[m]<=t)lo2=m;else hi2=m}const i=Math.abs(xs[lo2]-t)<Math.abs(xs[hi2]-t)?lo2:hi2,d=base.data[i][0],x=X(xs[i]);
+    hl.setAttribute('x1',x);hl.setAttribute('x2',x);hl.style.opacity=.4;tip.hidden=false;
+    tip.innerHTML=`<b>${esc(fmtD(d))}</b>`+lines.map(l=>`<span><i style="background:${l.stroke||l.color}"></i>${esc(l.label)}: ${esc(cfg.fmt(valAt(l.data,d)))}</span>`).join('');
+    const tw=tip.offsetWidth;tip.style.left=Math.min(Math.max(x-tw/2,4),W-tw-4)+'px'};
+  hov.addEventListener('mousemove',mv);hov.addEventListener('touchmove',mv,{passive:true});hov.addEventListener('mouseleave',()=>{hl.style.opacity=0;tip.hidden=true})}
+
+/* ---------- render ---------- */
+let heroDays=365;const RANGES=[['3M',91],['6M',182],['1Y',365],['3Y',1095],['5Y',1826]];
+const COLS=['var(--acc)','var(--ink)','var(--c3)','var(--c4)','var(--c5)','var(--c6)'];
+function render(){renderHero();renderHoldings();renderEvents();renderTx();renderSettings()}
+function totals(){let val=0,cost=0,day=0,real=0,fl=[],other=0;const rows=S.assets.map(a=>({a,p:pos(a)}));
+  for(const{a,p}of rows){if((a.currency||'INR')!=='INR'){if(p.has)other++;continue}if(p.val!=null)val+=p.val;else val+=p.cost;cost+=p.cost;day+=p.day||0;real+=p.real;fl.push(...p.fl)}
+  return{rows,val,cost,day,real,pl:val-cost,plp:cost?(val-cost)/cost*100:null,xirr:xirr(fl),other}}
+function renderHero(){const t=totals();$('#vTotal').textContent=money(t.val);
+  $('#asOf').textContent=S.lastRefresh?'· refreshed '+fmtT(S.lastRefresh):'';
+  $('#status').textContent=S.lastRefresh?'Last refresh '+fmtT(S.lastRefresh):'Not refreshed yet';
+  const prevVal=t.val-t.day;
+  $('#figs').innerHTML=[['Amount invested',money(t.cost),''],['Unrealised gain',money(t.pl),sg(t.pl),pct(t.plp)],["Today's change",money(t.day),sg(t.day),pct(prevVal?t.day/prevVal*100:null)],['XIRR (annualised)',t.xirr==null?'—':pct(t.xirr),sg(t.xirr)],['Realised gain',money(t.real),sg(t.real)]]
+    .map(([l,v,c,s])=>`<div><b class="${c}">${esc(v)}</b><span>${esc(l)}${s&&s!=='—'?' · '+esc(s):''}</span></div>`).join('')+(t.other?`<div><b>${t.other}</b><span>non-INR holdings, not in totals</span></div>`:'');
+  $('#heroRange').innerHTML=RANGES.map(([l,d])=>`<button data-hr="${d}" aria-pressed="${d===heroDays}">${l}</button>`).join('');
+  const[v,i]=portSeries(heroDays);
+  chart($('#heroFig'),{lines:[{data:v,color:'var(--acc)',area:1,stroke:'var(--acc)',w:1,label:'Value'},{data:i,color:'var(--ink)',w:2,label:'Invested'}],fmt:(x,ax)=>ax?compact(x):money(x),floor:1,inset:Math.max(16,innerWidth*.05),
+    empty:S.assets.length?(S.txns.length?'Press “Refresh prices” to load price history':'Add a transaction to see your portfolio over time'):'Add your first fund or stock to begin'})}
+function renderHoldings(){const t=totals(),q=$('#hSearch').value.trim().toLowerCase(),k=$('#hKind').value,so=$('#hSort').value;
+  let rows=t.rows.filter(r=>(!k||r.a.kind===k)&&(!q||(r.a.name+' '+r.a.code).toLowerCase().includes(q)));
+  const held=rows.filter(r=>r.p.units>0),watch=rows.filter(r=>!r.p.units);
+  const key={val:r=>-(r.p.val??r.p.cost),plp:r=>-(r.p.plp??-1e9),day:r=>-(r.p.dayp??-1e9),name:r=>r.a.name.toLowerCase()}[so];
+  held.sort((x,y)=>{const a=key(x),b=key(y);return a<b?-1:a>b?1:0});
+  // allocation
+  const inr=held.filter(r=>(r.a.currency||'INR')==='INR'&&r.p.val),tot=inr.reduce((s,r)=>s+r.p.val,0);
+  if(tot>0){const top=[...inr].sort((a,b)=>b.p.val-a.p.val),parts=top.slice(0,5).map((r,i)=>({n:r.a.name,v:r.p.val,c:COLS[i]}));const rest=top.slice(5).reduce((s,r)=>s+r.p.val,0);if(rest)parts.push({n:'Others',v:rest,c:COLS[5]});
+    const mf=inr.filter(r=>r.a.kind==='MF').reduce((s,r)=>s+r.p.val,0);
+    $('#allocBox').innerHTML=`<div class="mute" style="font-size:14px">Allocation · mutual funds ${(mf/tot*100).toFixed(0)}% · stocks &amp; ETFs ${(100-mf/tot*100).toFixed(0)}%</div><div class="alloc">${parts.map(p=>`<div style="width:${p.v/tot*100}%;background:${p.c}" title="${esc(p.n)}"></div>`).join('')}</div><div class="allocL">${parts.map(p=>`<span><i style="background:${p.c}"></i>${esc(p.n.length>34?p.n.slice(0,32)+'…':p.n)} ${(p.v/tot*100).toFixed(1)}%</span>`).join('')}</div>`}else $('#allocBox').innerHTML='';
+  if(!S.assets.length){$('#holdings').innerHTML=`<div class="empty"><h2>Nothing tracked yet</h2><p class="mute">Add a mutual fund by name (NAV from AMFI via mfapi.in) or a stock by name or NSE/BSE symbol. Then record what you bought. With the helper running, stock prices update live during market hours.</p><button class="acc" data-act="add">+ Add your first investment</button></div>`;$('#watch').innerHTML='';return}
+  const row=r=>{const a=r.a,p=r.p,c=a.currency;return`<tr class="row" data-open="${esc(a.id)}"><td class="nm"><span class="kind">${a.kind==='MF'?'MF':'STOCK'}</span>${esc(a.name)}<small>${esc(a.code)}${a.manual&&a.info&&a.info.Source==='Manual price'?' · manual price':''}${a.info&&a.info.Category?' · '+esc(a.info.Category):''}</small>${a.err?`<div class="err">${esc(a.err)}</div>`:''}</td>
+    <td class="n">${p.units?esc(nf.format(+p.units.toFixed(4))):'—'}</td><td class="n">${esc(money(p.avg,c,2))}</td><td class="n${a.tick>0?' tup':a.tick<0?' tdn':''}">${esc(money(a.price,c,2))}<small>${a.liveT&&HB?'live '+esc(new Date(a.liveT).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})):esc(fmtD(a.priceDate))}</small></td>
+    <td class="n ${sg(p.dayp)}">${esc(pct(p.dayp))}${p.day?`<small>${esc(money(p.day,c))}</small>`:''}</td><td class="n"><b>${esc(money(p.val,c))}</b><small>cost ${esc(money(p.cost,c))}</small></td>
+    <td class="n ${sg(p.pl)}">${esc(money(p.pl,c))}<small class="${sg(p.pl)}">${esc(pct(p.plp))}</small></td><td class="n ${sg(p.xirr)}">${esc(p.xirr==null?'—':pct(p.xirr))}</td>
+    <td class="n"><button class="sm" data-act="txnFor" data-id="${esc(a.id)}">+ Txn</button></td></tr>`};
+  const head=`<thead><tr><th>Investment</th><th class="n">Units</th><th class="n">Avg cost</th><th class="n">Latest price</th><th class="n">Today</th><th class="n">Value</th><th class="n">Gain</th><th class="n">XIRR</th><th></th></tr></thead>`;
+  $('#holdings').innerHTML=held.length?`<div class="scroll"><table class="stack">${head}<tbody>${held.map(row).join('')}</tbody></table></div>`:`<p class="mute">No holdings match this filter.</p>`;
+  $('#watch').innerHTML=watch.length?`<div class="bar"><h2>Watchlist</h2><span class="mute" style="font-size:14px">Tracked for updates, no units held</span></div><div class="scroll"><table class="stack"><thead><tr><th>Investment</th><th class="n">Latest price</th><th class="n">Today</th><th class="n">1 year</th><th class="n">Alerts</th><th></th></tr></thead><tbody>${watch.map(({a,p})=>{const y=rets(H[a.id]).find(x=>x[0]==='1 year');return`<tr class="row" data-open="${esc(a.id)}"><td class="nm"><span class="kind">${a.kind==='MF'?'MF':'STOCK'}</span>${esc(a.name)}<small>${esc(a.code)}</small>${a.err?`<div class="err">${esc(a.err)}</div>`:''}</td><td class="n">${esc(money(a.price,a.currency,2))}<small>${esc(fmtD(a.priceDate))}</small></td><td class="n ${sg(p.dayp)}">${esc(pct(p.dayp))}</td><td class="n ${sg(y&&y[1])}">${esc(pct(y&&y[1]))}</td><td class="n">${a.alertAbove||a.alertBelow?esc([a.alertAbove?'≥ '+money(a.alertAbove,a.currency,2):'',a.alertBelow?'≤ '+money(a.alertBelow,a.currency,2):''].filter(Boolean).join(' · ')):'—'}</td><td class="n"><button class="sm" data-act="txnFor" data-id="${esc(a.id)}">+ Txn</button></td></tr>`}).join('')}</tbody></table></div>`:'';}
+const EVL={price:'Update',move:'Big move',alert:'Alert',change:'Change',high:'52W high',low:'52W low',txn:'Transaction',add:'Added'};
+function renderEvents(){const k=$('#evKind').value,ai=$('#evAsset').value,ks=k?k.split(','):null;
+  $('#evAsset').innerHTML=`<option value="">All investments</option>`+S.assets.map(a=>`<option value="${esc(a.id)}"${a.id===ai?' selected':''}>${esc(a.name)}</option>`).join('');
+  const list=S.events.filter(e=>(!ks||ks.includes(e.k))&&(!ai||e.id===ai)).slice(0,300);
+  $('#evList').innerHTML=list.length?list.map(e=>{const a=byId(e.id);return`<li><time>${esc(fmtT(e.t))}</time><div><span class="tag ${esc(e.k)}">${esc(EVL[e.k]||e.k)}</span><b>${esc(a?a.name:e.name)}</b><div>${esc(e.m)}</div></div></li>`}).join(''):'<li><span></span><span class="mute">No updates recorded yet. They appear here after each refresh.</span></li>';
+  const unseen=S.events.filter(e=>e.t>(S.seen||0)&&e.k!=='txn'&&e.k!=='add').length;const b=$('#evBadge');b.hidden=!unseen;b.textContent=unseen}
+function renderTx(){const ai=$('#txAsset').value;$('#txAsset').innerHTML=`<option value="">All investments</option>`+S.assets.map(a=>`<option value="${esc(a.id)}"${a.id===ai?' selected':''}>${esc(a.name)}</option>`).join('');
+  const list=S.txns.filter(t=>!ai||t.aid===ai).sort((x,y)=>y.date.localeCompare(x.date)||(y.ts||0)-(x.ts||0));
+  $('#txList').innerHTML=list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Investment</th><th>Type</th><th class="n">Units</th><th class="n">Price</th><th class="n">Amount</th><th>Note</th><th></th></tr></thead><tbody>${list.map(t=>{const a=byId(t.aid);return`<tr><td>${esc(fmtD(t.date))}</td><td class="nm">${esc(a?a.name:'(removed)')}</td><td class="${t.type==='BUY'?'up':'dn'}">${t.type==='BUY'?'Buy':'Sell'}</td><td class="n">${esc(nf.format(t.units))}</td><td class="n">${esc(money(t.price,a&&a.currency,2))}</td><td class="n">${esc(money(t.units*t.price,a&&a.currency))}</td><td>${esc(t.note||'')}</td><td class="n"><button class="sm ghost" data-act="editTx" data-id="${esc(t.id)}">Edit</button><button class="sm ghost" data-act="delTx" data-id="${esc(t.id)}">Delete</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="mute">No transactions yet. Record buys and sells to get value, gain and XIRR.</p>'}
+function renderSettings(){const s=S.settings,pick=$('#sProxyPick'),known=[...pick.options].some(o=>o.value===s.proxy&&o.value!=='custom');
+  pick.value=known?s.proxy:'custom';$('#sProxyWrap').hidden=known;$('#sProxy').value=known?'':s.proxy;$('#sAv').value=s.avKey||'';$('#sHelper').value=s.helper||'';$('#sLive').value=String(s.live);$('#helperOnly').hidden=!!GH;$('#hStat').innerHTML=GH?`<b class="up">Running on GitHub</b> (${esc(GH.repo||'')}). Prices refresh about every 10 minutes in market hours; company summaries every evening. <a href="${esc(ghEdit()||'#')}" target="_blank" rel="noopener" style="color:var(--ink)">Edit the stock watchlist</a>`:HB?`<b class="up">Connected</b> at ${esc(HB)}`:'<b class="dn">Not running.</b> Double-click Start-Tracker in the tracker folder.';$('#sMove').value=s.move;$('#sAuto').value=String(s.auto)}
+
+/* ---------- add investment ---------- */
+let addKind='MF',pending=null,sT,research=false;
+function openAdd(rm){research=!!rm;if(research)addKind='STOCK';$('#dlgAdd h2').textContent=research?'Research a stock':'Add an investment';pending=null;addStep1();$('#dlgAdd').showModal();setTimeout(()=>$('#addQ')&&$('#addQ').focus(),50)}
+function addStep1(){$('#addBody').innerHTML=research?`<label>Search company or symbol (e.g. “infosys” or “TCS.NS”)<input id="addQ" type="search" autocomplete="off"></label><div class="results" id="addRes"><p class="mute" style="margin:0;font-size:14px">Look up any NSE/BSE company to see its live price and full summary without adding it.</p></div>`:`<div class="seg" id="addKind"><button type="button" data-k="MF" aria-pressed="${addKind==='MF'}">Mutual fund</button><button type="button" data-k="STOCK" aria-pressed="${addKind==='STOCK'}">Stock / ETF</button></div>
+  <label>${addKind==='MF'?'Search fund name (e.g. “parag parikh flexi cap direct growth”)':'Search company or symbol (e.g. “infosys” or “TCS.NS”)'}<input id="addQ" type="search" autocomplete="off"></label>
+  <div class="results" id="addRes"><p class="mute" style="margin:0;font-size:14px">${addKind==='MF'?'Tip: include “direct growth” or “regular growth” to find the exact plan. You can also type a 6-digit AMFI scheme code.':'Tip: Indian stocks end in .NS (NSE) or .BO (BSE). You can type an exact symbol and press Enter.'}</p></div>
+  ${addKind==='STOCK'?`<button type="button" class="sm ghost" data-act="manual" style="justify-self:start;text-decoration:underline">Can't find it? Add a stock manually</button>`:''}`;
+  $('#addQ').addEventListener('input',e=>{clearTimeout(sT);sT=setTimeout(()=>doSearch(e.target.value),400)});
+  $('#addQ').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const v=e.target.value.trim();if(addKind==='MF'&&/^\d{5,7}$/.test(v)||addKind==='STOCK'&&/^[\^A-Z0-9&.\-=]+$/.test(v))choose(v,v)}})}
+async function doSearch(q){q=q.trim();const box=$('#addRes');if(q.length<2){box.innerHTML='';return}box.innerHTML='<p class="mute" style="margin:0">Searching…</p>';
+  try{const r=addKind==='MF'?await mfSearch(q):await stockSearch(q);if(!$('#addRes'))return;
+    box.innerHTML=r.length?r.map(x=>`<button type="button" data-code="${esc(x.code)}" data-name="${esc(x.name)}">${esc(x.name)}<small>${esc(x.sub||x.code)}</small></button>`).join(''):'<p class="mute" style="margin:0">No matches. Try fewer words.</p>'}
+  catch(e){box.innerHTML=`<p class="err" style="margin:0">${esc(e.message)}</p>`+(GH&&addKind==='STOCK'&&ghEdit()?`<a class="sm" href="${esc(ghEdit())}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">Open watchlist.txt on GitHub to add it</a>`:'')+(addKind==='STOCK'?`<button type="button" class="sm" data-act="manual" data-code="${esc(q.toUpperCase())}">Add “${esc(q)}” with a manual price</button>`:'')}}
+async function choose(code,name){if(research){$('#dlgAdd').close();const ex2=S.assets.find(a=>a.kind==='STOCK'&&a.code.toUpperCase()===code.toUpperCase());if(ex2)openDetail(ex2.id);else openResearch(code,name);return}const ex=S.assets.find(a=>a.kind===addKind&&a.code.toUpperCase()===code.toUpperCase());if(ex){$('#dlgAdd').close();toast('Already tracked — add a transaction instead');openTxn(null,ex.id);return}
+  $('#addBody').innerHTML=`<p class="mute">Fetching latest data for ${esc(name)}…</p>`;
+  try{const r=await fetchKind(addKind,code);if(!r.name&&name&&name!==code)r.name=name;if(r.code)code=r.code;pending={kind:addKind,code,r};addStep2()}catch(e){$('#addBody').innerHTML=`<p class="err">${esc(e.message)}</p><div class="row2"><button class="sm" data-act="addBack">Back to search</button>${addKind==='STOCK'?`<button class="sm pri" data-act="manual" data-code="${esc(code)}" data-name="${esc(name)}">Add with a manual price</button>`:''}</div>`}}
+function addManual(code,name){$('#addBody').innerHTML=`<p style="margin:0">Enter the stock yourself. The tracker keeps trying for live prices on each refresh, and you can update the price by hand from its detail view.</p>
+  <div class="grid2"><label>Symbol<input id="mCode" value="${esc(code||'')}" placeholder="e.g. RELIANCE.NS"></label><label>Company name<input id="mName" value="${esc(name&&name!==code?name:'')}" placeholder="e.g. Reliance Industries"></label><label>Current price (₹)<input id="mPrice" type="number" step="any" min="0" inputmode="decimal"></label></div>
+  <div class="row2" style="justify-content:flex-end"><button class="sm" data-act="addBack">Back</button><button class="sm acc" data-act="manualNext">Continue</button></div>`;$('#mPrice').focus()}
+function addStep2(){const{r,kind}=pending,cur=r.currency||'INR';
+  $('#addBody').innerHTML=`<div><h3 class="sub">${esc(r.name||pending.code)}</h3><div class="mute" style="font-size:14px">${esc(pending.code)} · ${kind==='MF'?'NAV':'Price'} ${esc(money(r.price,cur,2))} on ${esc(fmtD(r.priceDate))}</div></div>
+  <p style="margin:0">Record your first purchase now, or just watch it for updates.</p>
+  <div class="grid2"><label>Purchase date<input type="date" id="aDate" value="${today()}" max="${today()}"></label><label>Amount invested (${esc(cur)})<input type="number" id="aAmt" step="any" min="0" inputmode="decimal"></label>
+  <label>${kind==='MF'?'NAV':'Price'} per unit<input type="number" id="aPrice" step="any" min="0" value="${r.price!=null?+r.price.toFixed(4):''}" inputmode="decimal"></label><label>Units<input type="number" id="aUnits" step="any" min="0" inputmode="decimal"></label></div>
+  <small id="aHint"></small>
+  <div class="row2" style="justify-content:flex-end"><button class="sm" data-act="addBack">Back</button><button class="sm" data-act="addWatch">Watch only</button><button class="sm acc" data-act="addBuy">Add with purchase</button></div>`;
+  const hist=r.hist,setP=()=>{const d=$('#aDate').value,p=valAt(hist,d);if(p!=null){$('#aPrice').value=+p.toFixed(4);$('#aHint').textContent=`${kind==='MF'?'NAV':'Closing price'} on or before ${fmtD(d)} filled in from history.`}else $('#aHint').textContent='No history for that date — enter the price yourself.';sync('amt')};
+  const sync=from=>{const a=+$('#aAmt').value,p=+$('#aPrice').value,u=+$('#aUnits').value;if(from==='units'&&p&&u)$('#aAmt').value=+(u*p).toFixed(2);else if(p&&a)$('#aUnits').value=+(a/p).toFixed(4)};
+  $('#aDate').addEventListener('change',setP);$('#aAmt').addEventListener('input',()=>sync('amt'));$('#aPrice').addEventListener('input',()=>sync('amt'));$('#aUnits').addEventListener('input',()=>sync('units'))}
+function commitAdd(withBuy){const{kind,code,r}=pending;let tx=null;
+  if(withBuy){const d=$('#aDate').value,p=+$('#aPrice').value,u=+$('#aUnits').value;if(!d||!(p>0)||!(u>0)){toast('Enter date, price and units (or amount)');return}tx={date:d,price:p,units:u}}
+  const a={id:uid(),kind,code,name:r.name||code,added:Date.now(),alertAbove:null,alertBelow:null,manual:!!pending.manual};S.assets.push(a);applyUpdate(a,r);
+  if(tx){S.txns.push({id:uid(),aid:a.id,type:'BUY',...tx,note:'',ts:Date.now()});logEv(a,'txn',`Bought ${nf.format(tx.units)} units at ${money(tx.price,a.currency,2)} on ${fmtD(tx.date)}`)}
+  save();saveH();$('#dlgAdd').close();render();toast(withBuy?'Added to holdings':'Added to watchlist')}
+
+/* ---------- transactions ---------- */
+let editTx=null;
+function openTxn(txId,aid){editTx=txId?S.txns.find(t=>t.id===txId):null;const t=editTx||{aid:aid||(S.assets[0]&&S.assets[0].id),type:'BUY',date:today(),units:'',price:'',note:''};
+  if(!S.assets.length){toast('Add an investment first');return}
+  $('#txTitle').textContent=editTx?'Edit transaction':'New transaction';
+  $('#txForm').innerHTML=`<label>Investment<select id="tA">${S.assets.map(a=>`<option value="${esc(a.id)}"${a.id===t.aid?' selected':''}>${esc(a.name)}</option>`).join('')}</select></label>
+  <div class="seg" id="tType"><button type="button" data-t="BUY" aria-pressed="${t.type==='BUY'}">Buy / SIP</button><button type="button" data-t="SELL" aria-pressed="${t.type==='SELL'}">Sell / redeem</button></div>
+  <div class="grid2"><label>Date<input type="date" id="tD" value="${esc(t.date)}" max="${today()}" required></label><label>Amount<input type="number" id="tAmt" step="any" min="0" value="${t.units&&t.price?+(t.units*t.price).toFixed(2):''}"></label>
+  <label>Price per unit<input type="number" id="tP" step="any" min="0" value="${esc(t.price)}" required></label><label>Units<input type="number" id="tU" step="any" min="0" value="${esc(t.units)}" required></label></div>
+  <label>Note (optional)<input id="tN" value="${esc(t.note||'')}" maxlength="120"></label><small id="tHint"></small>
+  <div class="row2" style="justify-content:flex-end"><button type="button" class="sm" data-act="close">Cancel</button><button class="sm pri" type="submit">${editTx?'Save changes':'Add transaction'}</button></div>`;
+  let type=t.type;$('#tType').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;type=b.dataset.t;$$('#tType button').forEach(x=>x.setAttribute('aria-pressed',x===b))};
+  const sync=f=>{const a=+$('#tAmt').value,p=+$('#tP').value,u=+$('#tU').value;if(f==='u'&&p&&u)$('#tAmt').value=+(u*p).toFixed(2);else if(p&&a)$('#tU').value=+(a/p).toFixed(4)};
+  const fill=()=>{const p=valAt(H[$('#tA').value],$('#tD').value);if(p!=null){$('#tP').value=+p.toFixed(4);$('#tHint').textContent='Price on or before that date filled in from history — change it if your contract note differs.';sync('a')}};
+  $('#tD').onchange=fill;$('#tA').onchange=fill;$('#tAmt').oninput=()=>sync('a');$('#tP').oninput=()=>sync('a');$('#tU').oninput=()=>sync('u');
+  if(!editTx)fill();
+  $('#txForm').onsubmit=e=>{e.preventDefault();const rec={aid:$('#tA').value,type,date:$('#tD').value,price:+$('#tP').value,units:+$('#tU').value,note:$('#tN').value.trim()};
+    if(!rec.date||!(rec.price>0)||!(rec.units>0)){toast('Date, price and units are needed');return}
+    const a=byId(rec.aid);if(type==='SELL'){const held=pos(a).units+(editTx&&editTx.aid===rec.aid?(editTx.type==='BUY'?-editTx.units:editTx.units):0);if(rec.units>held+1e-6){toast(`You hold only ${nf.format(held)} units on record`);return}}
+    if(editTx){Object.assign(editTx,rec);logEv(a,'txn',`Edited a ${type==='BUY'?'buy':'sell'} of ${nf.format(rec.units)} units on ${fmtD(rec.date)}`)}
+    else{S.txns.push({id:uid(),...rec,ts:Date.now()});logEv(a,'txn',`${type==='BUY'?'Bought':'Sold'} ${nf.format(rec.units)} units at ${money(rec.price,a.currency,2)} on ${fmtD(rec.date)}`)}
+    save();$('#dlgTxn').close();render();if($('#dlgDet').open)openDetail(rec.aid,true)};
+  $('#dlgTxn').showModal()}
+
+/* ---------- detail & research ---------- */
+let detDays=365,detA=null;const TH={},XH={};
+const histOf=a=>a.tmp?TH[a.id]:H[a.id];
+function priceLine(a){const p=pos(a),c=a.currency;return`<span class="big" style="font-size:34px">${esc(money(a.price,c,2))}</span> <b class="${sg(p.dayp)}">${esc(pct(p.dayp))}</b> <span class="mute" style="font-size:14px">${a.liveT&&HB?'live · '+esc(new Date(a.liveT).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',second:'2-digit'})):esc(fmtD(a.priceDate))}${!a.liveT&&a.fetched?' · fetched '+esc(fmtT(a.fetched)):''}</span>`}
+function openDetail(id,keep){const a=byId(id);if(a)showDetail(a,keep)}
+async function openResearch(code,name){const tmp={id:'tmp:'+code,tmp:true,kind:'STOCK',code,name:name||code,info:{},currency:'INR'};detA=tmp;
+  $('#dHead').innerHTML=`<h2>${esc(tmp.name)}</h2>`;$('#dBody').innerHTML='<p class="mute">Fetching live data…</p>';if(!$('#dlgDet').open)$('#dlgDet').showModal();
+  try{const r=await stockFetch(code);if(detA!==tmp)return;Object.assign(tmp,{name:r.name||tmp.name,code:r.code||code,price:r.price,prev:r.prev,priceDate:r.priceDate,currency:r.currency||'INR',info:r.info||{},hi52:r.hi52,lo52:r.lo52,r});TH[tmp.id]=r.hist||[];showDetail(tmp,true)}
+  catch(e){if(detA===tmp)$('#dBody').innerHTML=`<p class="err">${esc(e.message)}</p>`}}
+function showDetail(a,keep){detA=a;const tracked=!a.tmp,p=pos(a),c=a.currency,h=histOf(a)||[],stk=a.kind==='STOCK';
+  if(!HB&&detDays===1)detDays=365;
+  $('#dHead').innerHTML=`<div class="mute" style="font-size:14px"><span class="kind">${a.kind==='MF'?'MF':'STOCK'}</span>${esc(a.code)}${tracked?'':' · not in your portfolio'}</div><h2>${esc(a.name)}</h2><div style="margin-top:6px" id="dPrice">${priceLine(a)}</div>`;
+  const r=rets(h),rng=[...(stk&&HB?[['1D',1]]:[]),['1M',30],['6M',182],['1Y',365],['3Y',1095],['5Y',1826]];
+  $('#dBody').innerHTML=`<div class="chartbar" style="margin:0"><div class="legend">${tracked?'<span><i style="background:var(--up)"></i>Buy</span><span><i style="background:var(--dn)"></i>Sell</span>':''}</div><div class="seg" id="detRange">${rng.map(([l,d])=>`<button data-dr="${d}" aria-pressed="${d===detDays}">${l}</button>`).join('')}</div></div>
+  <div class="fig" id="dFig"><svg></svg><div class="tip" hidden></div></div>
+  ${tracked?'':`<div class="row2"><button class="sm acc" data-act="trackTmp">+ Track this stock</button></div>`}
+  ${r.length?`<div><h3 class="sub">Returns from price history</h3><div class="info">${r.map(([l,v])=>`<div><span>${esc(l)}</span><b class="${sg(v)}">${esc(pct(v))}</b></div>`).join('')}</div></div>`:''}
+  ${p.has?`<div><h3 class="sub">Your position</h3><div class="info">${[['Units',nf.format(+p.units.toFixed(4))],['Average cost',money(p.avg,c,2)],['Invested',money(p.cost,c)],['Current value',money(p.val,c)],['Unrealised gain',money(p.pl,c)+' · '+pct(p.plp)],['Realised gain',money(p.real,c)],['XIRR',p.xirr==null?'—':pct(p.xirr)],['Transactions',String(txOf(a.id).length)]].map(([l,v])=>`<div><span>${esc(l)}</span>${esc(v)}</div>`).join('')}</div></div>`:''}
+  ${stk&&HB?'<div id="sumBox"></div>':`<div><h3 class="sub">Details from source</h3><div class="info">${Object.entries(a.info||{}).map(([k,v])=>`<div><span>${esc(k)}</span>${esc(v)}</div>`).join('')||'<div>Refresh to load details</div>'}</div></div>`}
+  ${stk&&!HB?'<p class="mute" style="font-size:14px;margin:0">Start the helper (Start-Tracker) to see the full company summary: ratios, results, balance sheet, cash flow and peers.</p>':''}
+  ${tracked?`<div><h3 class="sub">Update price by hand${a.manual?' (manual stock)':''}</h3><div class="grid2" style="align-items:end"><label>Price<input type="number" step="any" min="0" id="mpP"></label><label>As of<input type="date" id="mpD" value="${today()}" max="${today()}"></label><button class="sm" data-act="setPrice">Save price</button></div></div>
+  <div><h3 class="sub">Price alerts</h3><div class="grid2" style="align-items:end"><label>Alert when at or above<input type="number" step="any" id="alA" value="${a.alertAbove??''}"></label><label>Alert when at or below<input type="number" step="any" id="alB" value="${a.alertBelow??''}"></label><button class="sm" data-act="saveAlerts">Save alerts</button></div></div>`:''}
+  ${stk?`<div><h3 class="sub">Recent news</h3><ul class="news" id="dNews"><li class="mute">Loading news…</li></ul></div>`:''}
+  ${tracked?`<div class="row2"><button class="sm" data-act="txnFor" data-id="${esc(a.id)}">+ Transaction</button><button class="sm" data-act="refOne">Refresh this one</button><button class="sm" data-act="delAsset" style="color:var(--dn);margin-left:auto">Stop tracking</button></div>`:''}`;
+  if(!keep||!$('#dlgDet').open){if(!$('#dlgDet').open)$('#dlgDet').showModal();$('#dlgDet .db').scrollTop=0}
+  drawDet(a);if(stk&&HB)renderSummary($('#sumBox'),a);
+  if(stk)yNews(a.code,a.name.split(' ').slice(0,3).join(' ')).then(n=>{const ul=$('#dNews');if(ul&&detA===a)ul.innerHTML=n.length?n.map(x=>`<li><a href="${esc(/^https?:/.test(x.link||'')?x.link:'#')}" target="_blank" rel="noopener">${esc(x.title)}</a><small>${esc(x.pub||'')}${x.t?' · '+esc(fmtT(x.t)):''}</small></li>`).join(''):'<li class="mute">No recent news found.</li>'}).catch(e=>{const ul=$('#dNews');if(ul)ul.innerHTML=`<li class="err">${esc(e.message)}</li>`})}
+async function drawDet(a){const box=$('#dFig');if(!box)return;const lab=a.kind==='MF'?'NAV':'Price',fmt=(v,ax)=>money(v,a.currency,ax?0:2);
+  if(detDays===1){chart(box,{lines:[],fmt,empty:'Loading today’s prices…'});try{const d=await hapi('/api/intraday?symbol='+encodeURIComponent(a.code));if(detA===a&&detDays===1)chart(box,{lines:[{data:d,color:'var(--acc)',w:2,label:lab}],fmt,empty:'No trades yet today'})}catch(e){chart(box,{lines:[],fmt,empty:e.message})}return}
+  let h=histOf(a)||[];
+  if(detDays>700&&a.kind==='STOCK'&&HB){if(!XH[a.code]){chart(box,{lines:[],fmt,empty:'Loading longer history…'});try{XH[a.code]=await hapi('/api/history?symbol='+encodeURIComponent(a.code)+'&range=5y')}catch(e){XH[a.code]=h}}if(detA!==a)return;h=XH[a.code].length>h.length?XH[a.code]:h}
+  chart(box,{lines:[{data:h.filter(p=>p[0]>=daysAgo(detDays)),color:'var(--acc)',w:2,label:lab}],marks:a.tmp?[]:txOf(a.id).map(t=>({d:t.date,c:t.type==='BUY'?'var(--up)':'var(--dn)'})),fmt,empty:'No price history yet — press Refresh'})}
+
+/* ---------- Screener-style company summary ---------- */
+const n0=new Intl.NumberFormat('en-IN',{maximumFractionDigits:0}),n2=new Intl.NumberFormat('en-IN',{maximumFractionDigits:2,minimumFractionDigits:2});
+function ff(v,f,cur){if(v==null||!isFinite(v))return'';switch(f){case'cr':return n0.format(v);case'pct':return v.toFixed(Math.abs(v)<10?1:0)+'%';case'eps':return n2.format(v);
+  case'crs':return(cur==='INR'?'₹ ':'')+n0.format(v)+(cur==='INR'?' Cr':' M');case'money':return money(v,cur,2);case'x':return v.toFixed(1);case'x2':return v.toFixed(2);default:return String(v)}}
+function finTable(t,title,id,sub,u){if(!t||!t.rows||!t.rows.length)return'';const last=t.cols.length-1;
+  return`<section class="fsec" id="${id}"><div class="fh"><h3 class="sub">${esc(title)}</h3><small>${esc(sub)} · figures in ${esc(u)}</small></div><div class="scroll"><table class="fin"><thead><tr><th></th>${t.cols.map(c=>`<th class="n">${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r=>`<tr${r.bold?' class="b"':''}><td>${esc(r.label)}</td>${r.vals.map((v,i)=>`<td class="n${i===last&&t.cols[last]==='TTM'?' ttm':''}">${esc(ff(v,r.fmt))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`}
+async function renderSummary(box,a){if(!box)return;box.innerHTML='<p class="mute">Loading company summary (first time can take ~10 seconds)…</p>';let d;
+  try{d=await hapi('/api/summary?symbol='+encodeURIComponent(a.code))}catch(e){if(detA===a)box.innerHTML=`<p class="err">Company summary unavailable: ${esc(e.message)}</p>`;return}
+  if(detA!==a)return;const pf=d.profile||{},cur=d.currency,u=d.unit,secs=[['s-ratios','Ratios'],['s-pros','Pros & cons'],['s-q','Quarters'],['s-pl','Profit & loss'],['s-bs','Balance sheet'],['s-cf','Cash flow'],['s-sh','Shareholding'],['s-peers','Peers']];
+  const about=pf.about||'';
+  box.innerHTML=`<div class="sum">
+  <nav class="jump scroll">${secs.map(([i,l])=>`<button class="sm" data-jump="${i}">${l}</button>`).join('')}</nav>
+  ${about||pf.sector?`<section class="fsec"><h3 class="sub">About</h3>${about?`<p class="about">${esc(about.length>700?about.slice(0,700)+'…':about)}</p>`:''}<div class="tags">${[pf.sector,pf.industry,pf.exchange,pf.city,pf.employees?n0.format(pf.employees)+' employees':null].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}${pf.website&&/^https?:/.test(pf.website)?`<a href="${esc(pf.website)}" target="_blank" rel="noopener">${esc(pf.website.replace(/^https?:\/\/(www\.)?/,''))}</a>`:''}</div></section>`:''}
+  <section class="fsec" id="s-ratios"><div class="ratios">${(d.ratios||[]).map(r=>`<div><span>${esc(r.label)}</span><b>${esc(r.fmt==='hilo'?r.value.map(v=>v==null?'—':money(v,cur,0)).join(' / '):ff(r.value,r.fmt,cur))}</b></div>`).join('')}</div></section>
+  <section class="fsec" id="s-pros"><div class="pc"><div class="pros"><h3 class="sub">Pros</h3>${d.pros&&d.pros.length?'<ul>'+d.pros.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<p class="mute">Nothing stands out.</p>'}</div><div class="cons"><h3 class="sub">Cons</h3>${d.cons&&d.cons.length?'<ul>'+d.cons.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<p class="mute">Nothing stands out.</p>'}</div></div><small>Automatic checks on the numbers below — a starting point, not advice.</small></section>
+  ${finTable(d.quarters,'Quarterly results','s-q','Consolidated where available',u)}
+  ${finTable(d.annual,'Profit & loss','s-pl','Annual, with trailing twelve months',u)}
+  ${d.growth&&d.growth.length?`<section class="fsec"><div class="growth">${d.growth.map(g=>`<table><thead><tr><th colspan="2">${esc(g.label)}</th></tr></thead><tbody>${Object.entries(g.vals).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n ${sg(v)}">${esc(v==null?'—':Math.round(v)+'%')}</td></tr>`).join('')}</tbody></table>`).join('')}</div></section>`:''}
+  ${finTable(d.balance,'Balance sheet','s-bs','Year end',u)}
+  ${finTable(d.cash,'Cash flows','s-cf','Annual',u)}
+  <section class="fsec" id="s-sh"><h3 class="sub">Shareholding</h3>${d.holding&&d.holding.length?d.holding.map((x,i)=>`<div class="hold"><span>${esc(x.label)}</span><div><i style="width:${Math.min(100,x.value).toFixed(1)}%;background:${COLS[i]}"></i></div><b>${x.value.toFixed(1)}%</b></div>`).join('')+'<small>Yahoo groups promoters with other insiders; for the exact SEBI shareholding pattern see the latest BSE/NSE filing.</small>':'<p class="mute">Not available for this company.</p>'}</section>
+  <section class="fsec" id="s-peers"><div class="fh"><h3 class="sub">Peer comparison</h3><small id="peerSrc"></small></div><div id="peerBox"><p class="mute">Finding peers…</p></div>
+    ${GH?'':`<div class="row2" style="margin-top:10px;align-items:end"><label style="flex:1 1 260px">Compare with your own list (symbols, comma-separated)<input id="peerList" placeholder="e.g. TCS.NS, INFY.NS, WIPRO.NS" value="${esc((S.peers||{})[a.code]||'')}"></label><button class="sm" data-act="peerGo">Compare</button></div>`}</section>
+  <small>${esc(d.note||'')} Source: Yahoo Finance via ${GH?'the scheduled GitHub update':'your helper'} · fetched ${esc(fmtT(d.fetched*1000))}.</small></div>`;
+  loadPeers(a,(S.peers||{})[a.code])}
+async function loadPeers(a,list){const box=$('#peerBox');if(!box)return;box.innerHTML='<p class="mute">Finding peers…</p>';
+  try{const d=await hapi('/api/peers?symbol='+encodeURIComponent(a.code)+(list?'&list='+encodeURIComponent(list):''));if(detA!==a)return;
+    $('#peerSrc').textContent=d.source?'Peers: '+d.source:'';
+    box.innerHTML=d.rows&&d.rows.length?`<div class="scroll"><table class="fin peers"><thead><tr><th>Name</th><th class="n">Price</th><th class="n">P/E</th><th class="n">Mkt cap ₹ Cr</th><th class="n">P/B</th><th class="n">Div yld %</th><th class="n">ROE %</th><th class="n">52 wk %</th></tr></thead><tbody>${d.rows.map(r=>`<tr class="${r.symbol===a.code?'b':''}" data-research="${esc(r.symbol)}" data-rname="${esc(r.name||'')}"><td>${esc(r.name||r.symbol)}<small>${esc(r.symbol)}</small></td><td class="n">${esc(ff(r.price,'eps'))}</td><td class="n">${esc(ff(r.pe,'x'))}</td><td class="n">${esc(ff(r.mcap,'cr'))}</td><td class="n">${esc(ff(r.pb,'x'))}</td><td class="n">${esc(ff(r.dy,'x2'))}</td><td class="n">${esc(ff(r.roe,'x'))}</td><td class="n ${sg(r.chg52)}">${esc(ff(r.chg52,'x'))}</td></tr>`).join('')}</tbody></table></div><small>Click a peer to open its summary.</small>`:`<p class="mute">${esc(d.note||'No peers found.')}</p>`}
+  catch(e){box.innerHTML=`<p class="err">${esc(e.message)}</p>`}}
+
+/* ---------- events ---------- */
+document.addEventListener('click',async e=>{
+  const hr=e.target.closest('[data-hr]');if(hr){heroDays=+hr.dataset.hr;renderHero();return}
+  const dr=e.target.closest('[data-dr]');if(dr){detDays=+dr.dataset.dr;$$('#detRange button').forEach(b=>b.setAttribute('aria-pressed',b===dr));drawDet(detA);return}
+  const tab=e.target.closest('[data-tab]');if(tab){$$('[data-tab]').forEach(b=>b.setAttribute('aria-selected',b===tab));$$('main>section').forEach(s=>s.hidden=s.id!=='tab-'+tab.dataset.tab);if(tab.dataset.tab==='activity'){S.seen=Date.now();save();setTimeout(renderEvents,1500)}return}
+  const kb=e.target.closest('#addKind [data-k]');if(kb){addKind=kb.dataset.k;addStep1();$('#addQ').focus();return}
+  const rb=e.target.closest('#addRes [data-code]:not([data-act])');if(rb){choose(rb.dataset.code,rb.dataset.name);return}
+  const b=e.target.closest('[data-act]');
+  const jp=e.target.closest('[data-jump]');if(jp){const t=document.getElementById(jp.dataset.jump);if(t)t.scrollIntoView({behavior:'smooth',block:'start'});return}
+  const rs=e.target.closest('[data-research]');if(rs){if(detA&&rs.dataset.research===detA.code)return;const ex=S.assets.find(x=>x.code===rs.dataset.research);if(ex)openDetail(ex.id);else openResearch(rs.dataset.research,rs.dataset.rname);return}
+  if(!b){const tr=e.target.closest('[data-open]');if(tr)openDetail(tr.dataset.open);return}
+  const act=b.dataset.act,a=detA&&!detA.tmp?byId(detA.id):null;
+  if(act==='close')b.closest('dialog').close();
+  else if(act==='add')openAdd();
+  else if(act==='pill'){if(!HB){$$('[data-tab]').find(x=>x.dataset.tab==='settings').click();connectHelper()}else{lastLive=0;livePoll()}}
+  else if(act==='addBack')addStep1();
+  else if(act==='research')openAdd(true);
+  else if(act==='trackTmp'&&detA&&detA.tmp){const t=detA;$('#dlgDet').close();addKind='STOCK';research=false;pending={kind:'STOCK',code:t.code,r:Object.assign({},t.r,{hist:TH[t.id]})};$('#dlgAdd').showModal();addStep2()}
+  else if(act==='peerGo'&&detA){const v=$('#peerList').value.trim();S.peers=S.peers||{};if(v)S.peers[detA.code]=v;else delete S.peers[detA.code];save();loadPeers(detA,v)}
+  else if(act==='helperRetry'){HB=null;await connectHelper();toast(HB?'Helper connected':'Helper not found — is Start-Tracker running?')}
+  else if(act==='manual')addManual(b.dataset.code,b.dataset.name);
+  else if(act==='manualNext'){const code=$('#mCode').value.trim().toUpperCase(),name=$('#mName').value.trim()||code,pr=+$('#mPrice').value;if(!code||!(pr>0)){toast('Enter a symbol and the current price');return}
+    if(S.assets.some(x=>x.kind==='STOCK'&&x.code===code)){toast('Already tracked');return}
+    pending={kind:'STOCK',code,manual:true,r:{name,price:pr,priceDate:today(),prev:null,currency:'INR',info:{'Symbol':code,'Source':'Manual price'},hist:[[today(),pr]]}};addStep2()}
+  else if(act==='setPrice'&&a){const pr=+$('#mpP').value,d=$('#mpD').value||today();if(!(pr>0)){toast('Enter a price');return}
+    const h=(H[a.id]=H[a.id]||[]).filter(x=>x[0]!==d);h.push([d,pr]);h.sort((x,y)=>x[0].localeCompare(y[0]));H[a.id]=h;
+    if(!a.priceDate||d>=a.priceDate){a.prev=a.priceDate&&d>a.priceDate?a.price:a.prev;a.price=pr;a.priceDate=d}
+    logEv(a,'price',`Price set manually to ${money(pr,a.currency,2)} for ${fmtD(d)}`);checkAlerts(a).forEach(([k,m])=>logEv(a,k,m));save();saveH();render();openDetail(a.id,true);toast('Price updated')}
+  else if(act==='addWatch')commitAdd(false);
+  else if(act==='addBuy')commitAdd(true);
+  else if(act==='txnFor'){e.stopPropagation();openTxn(null,b.dataset.id)}
+  else if(act==='newTxn')openTxn(null,$('#txAsset').value||undefined);
+  else if(act==='editTx')openTxn(b.dataset.id);
+  else if(act==='delTx'){const t=S.txns.find(x=>x.id===b.dataset.id);if(t&&await ask('Delete this transaction?')){const x=byId(t.aid);S.txns=S.txns.filter(y=>y!==t);if(x)logEv(x,'txn',`Deleted a ${t.type==='BUY'?'buy':'sell'} of ${nf.format(t.units)} units dated ${fmtD(t.date)}`);save();render()}}
+  else if(act==='saveAlerts'&&a){const A=parseFloat($('#alA').value),B=parseFloat($('#alB').value);a.alertAbove=A>0?A:null;a.alertBelow=B>0?B:null;a.firedA=a.firedB=0;checkAlerts(a).forEach(([k,m])=>logEv(a,k,m));save();render();toast('Alerts saved — checked on every refresh')}
+  else if(act==='refOne'&&a){b.disabled=true;try{applyUpdate(a,await fetchKind(a.kind,a.code));save();saveH();render();openDetail(a.id,true);toast('Updated')}catch(err){a.err=err.message;save();toast(err.message)}b.disabled=false}
+  else if(act==='delAsset'&&a){if(await ask(`Stop tracking ${a.name}? Its transactions and history will be removed.`)){S.assets=S.assets.filter(x=>x!==a);S.txns=S.txns.filter(t=>t.aid!==a.id);S.events=S.events.filter(x=>x.id!==a.id);delete H[a.id];save();saveH();$('#dlgDet').close();render()}}
+  else if(act==='clearEv'){if(await ask('Clear the whole updates log?')){S.events=[];save();renderEvents()}}
+  else if(act==='exportJson')download(`investment-tracker-backup-${today()}.json`,JSON.stringify({app:'investment-tracker',version:1,exported:new Date().toISOString(),data:S},null,1),'application/json');
+  else if(act==='importJson')$('#fileIn').click();
+  else if(act==='csvHold'){const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';download(`holdings-${today()}.csv`,[['Type','Code','Name','Units','Avg cost','Latest price','Price date','Value','Invested','Gain','Gain %','XIRR %','Currency'].join(','),...S.assets.map(a=>{const p=pos(a);return[a.kind,a.code,a.name,p.units,p.avg?.toFixed(4),a.price,a.priceDate,p.val?.toFixed(2),p.cost.toFixed(2),p.pl?.toFixed(2),p.plp?.toFixed(2),p.xirr?.toFixed(2),a.currency].map(q).join(',')})].join('\n'),'text/csv')}
+  else if(act==='csvTx'){const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';download(`transactions-${today()}.csv`,[['Date','Type','Code','Name','Units','Price','Amount','Note'].join(','),...S.txns.map(t=>{const x=byId(t.aid)||{};return[t.date,t.type,x.code,x.name,t.units,t.price,(t.units*t.price).toFixed(2),t.note].map(q).join(',')})].join('\n'),'text/csv')}
+  else if(act==='reset'){if(await ask('Delete every investment, transaction and update from this browser? Export a backup first if you may need it.')){S=blank();H={};save();saveH();render()}}
+  else if(act==='testSrc'){const o=$('#testOut');o.textContent='Testing…';const res=[];
+    try{await mfSearch('nifty');res.push('Mutual funds (mfapi.in): working')}catch(err){res.push('Mutual funds: '+err.message)}
+    try{const r=await yFetch('RELIANCE.NS','5d');res.push('Stocks (Yahoo via relay): working — RELIANCE '+money(r.price,'INR',2))}catch(err){res.push('Stocks (Yahoo): '+err.message)}
+    if((S.settings.avKey||'').trim()){try{await avFetch('RELIANCE.NS');res.push('Alpha Vantage: working')}catch(err){res.push('Alpha Vantage: '+err.message)}}
+    o.innerHTML=res.map(esc).join('<br>')}
+});
+$('#btnRefresh').onclick=()=>refreshAll();$('#btnAdd').onclick=()=>openAdd();
+['#hSearch','#hKind','#hSort'].forEach(s=>$(s).addEventListener('input',renderHoldings));
+['#evKind','#evAsset'].forEach(s=>$(s).addEventListener('change',renderEvents));$('#txAsset').addEventListener('change',renderTx);
+$('#sProxyPick').addEventListener('change',e=>{const v=e.target.value;$('#sProxyWrap').hidden=v!=='custom';if(v!=='custom'){S.settings.proxy=v;save()}else $('#sProxy').focus()});
+$('#sProxy').addEventListener('change',e=>{S.settings.proxy=e.target.value.trim();save()});
+$('#sAv').addEventListener('change',e=>{S.settings.avKey=e.target.value.trim();save()});
+$('#sMove').addEventListener('change',e=>{const v=parseFloat(e.target.value);S.settings.move=v>0?v:3;save()});
+$('#sAuto').addEventListener('change',e=>{S.settings.auto=+e.target.value;save()});
+$('#sHelper').addEventListener('change',e=>{S.settings.helper=e.target.value.trim()||'http://127.0.0.1:8765';save();HB=null;connectHelper()});
+$('#sLive').addEventListener('change',e=>{S.settings.live=+e.target.value;save();updPill()});
+$('#fileIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const j=JSON.parse(await f.text()),d=j.data||j;if(!Array.isArray(d.assets)||!Array.isArray(d.txns))throw 0;
+  if(await ask(`Replace current data with this backup (${d.assets.length} investments, ${d.txns.length} transactions)?`)){S=Object.assign(blank(),d);S.settings=Object.assign(blank().settings,d.settings||{});H={};save();saveH();render();refreshAll(true)}}catch(err){toast('That file is not a tracker backup')}});
+setInterval(()=>{const m=S.settings.auto;if(m&&!busy&&Date.now()-(S.lastRefresh||0)>=m*6e4)refreshAll(true)},6e4);
+render();
+connectHelper().then(()=>{if(!HB&&S.assets.length&&Date.now()-(S.lastRefresh||0)>30*6e4)refreshAll(true)});
+}
+</script>
+</body>
+</html>
