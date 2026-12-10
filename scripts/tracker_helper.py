@@ -76,6 +76,23 @@ def isday(ts):
     return pd.Timestamp(ts).strftime("%Y-%m-%d")
 
 
+def mtime(m):
+    """Market time from history metadata as (epoch seconds, exchange-local date) or (None, None).
+    yfinance may give an int epoch or an already-converted datetime."""
+    v = m.get("regularMarketTime")
+    if v is None:
+        return None, None
+    try:
+        if isinstance(v, (int, float)) or (hasattr(v, "__int__") and not hasattr(v, "timestamp")):
+            ep = int(v)
+            off = int(m.get("gmtoffset") or 0)
+            return ep, datetime.fromtimestamp(ep + off, timezone.utc).strftime("%Y-%m-%d")
+        ts = pd.Timestamp(v)
+        return int(ts.timestamp()), ts.strftime("%Y-%m-%d")
+    except Exception:
+        return None, None
+
+
 # ---------------------------------------------------------------- prices
 def _meta(t):
     try:
@@ -98,13 +115,7 @@ def stock(sym, rng="2y"):
             pts[isday(d)] = round(c, 4)
     pts = sorted(pts.items())
     price = num(m.get("regularMarketPrice")) or pts[-1][1]
-    pdate = pts[-1][0]
-    if m.get("regularMarketTime"):
-        try:
-            off = int(m.get("gmtoffset") or 0)
-            pdate = datetime.fromtimestamp(int(m["regularMarketTime"]) + off, timezone.utc).strftime("%Y-%m-%d")
-        except Exception:
-            pass
+    pdate = mtime(m)[1] or pts[-1][0]
     pts = [list(p) for p in pts]
     if pts and pts[-1][0] == pdate:
         pts[-1][1] = price
@@ -147,14 +158,12 @@ def quote(sym):
         m = _meta(t)
         closes = [(isday(d), num(c)) for d, c in h["Close"].items() if num(c)]
         price = num(m.get("regularMarketPrice")) or closes[-1][1]
-        pdate = closes[-1][0]
-        if m.get("regularMarketTime"):
-            off = int(m.get("gmtoffset") or 0)
-            pdate = datetime.fromtimestamp(int(m["regularMarketTime"]) + off, timezone.utc).strftime("%Y-%m-%d")
+        ep, md = mtime(m)
+        pdate = md or closes[-1][0]
         before = [c for c in closes if c[0] < pdate]
         prev = before[-1][1] if before else num(m.get("chartPreviousClose"))
         return {"price": price, "prev": prev, "priceDate": pdate,
-                "time": int(m.get("regularMarketTime") or time.time()),
+                "time": ep or int(time.time()),
                 "dayHigh": num(m.get("regularMarketDayHigh")), "dayLow": num(m.get("regularMarketDayLow")),
                 "volume": num(m.get("regularMarketVolume")),
                 "hi52": num(m.get("fiftyTwoWeekHigh")), "lo52": num(m.get("fiftyTwoWeekLow"))}

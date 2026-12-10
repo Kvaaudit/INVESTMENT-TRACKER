@@ -91,6 +91,8 @@ def main():
                  "branch": os.environ.get("GITHUB_REF_NAME", "main"), "live": now, "problems": problems[:50]})
     write("meta.json", meta)
     bad = [s for s, q in quotes.items() if q.get("error")]
+    for s in bad:
+        print("  ! price", s, quotes[s]["error"])
     print(f"done — {len(syms) - len(bad)} prices ok" + (f", failed: {', '.join(bad)}" if bad else ""))
 
 
